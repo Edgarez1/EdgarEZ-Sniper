@@ -62,7 +62,7 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
-      - name: Compilar la pantalla (universal: chip Apple e Intel)
+      - name: Compilar la pantalla (universal, chip Apple e Intel)
         working-directory: sniper_ui
         run: |
           flutter pub get
