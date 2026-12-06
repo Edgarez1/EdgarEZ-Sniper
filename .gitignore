@@ -1,0 +1,24 @@
+# datos de cada usuario: nunca al repositorio
+config.json
+claves.dat
+ajustes.json
+vigias.json
+auto.json
+pantalla.json
+motor.token
+movil.json
+*.jsonl
+*.log
+latido.txt
+sniper/voces/
+sniper/.venv/
+__pycache__/
+# compilacion
+sniper_ui/build/
+sniper_ui/.dart_tool/
+sniper_ui/.idea/
+*.iml
+dist/
+key.properties
+*.jks
+*.keystore

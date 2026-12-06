@@ -1,0 +1,15 @@
+# Motor del Sniper como servicio de usuario (opcional). Copialo a ~/.config/systemd/user/ y ajusta WorkingDirectory.
+#   systemctl --user daemon-reload && systemctl --user enable --now sniper-motor.service
+[Unit]
+Description=EdgarEZ Sniper (motor)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/EZ_Tactica/sniper
+ExecStart=%h/EZ_Tactica/sniper/.venv/bin/python3 motor.py
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

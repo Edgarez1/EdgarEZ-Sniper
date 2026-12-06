@@ -1,0 +1,8 @@
+EdgarEZ Sniper - AVISO DE RIESGO
+
+- Es software experimental que envia ordenes REALES a su cuenta de Bitunix cuando usted activa el modo REAL (y, si lo enciende, el modo automatico entra sin preguntar).
+- El trading de futuros con apalancamiento puede hacerle perder todo el dinero de su cuenta en poco tiempo.
+- Nada de este programa es asesoria financiera ni una recomendacion de inversion. Las señales vienen de un indicador; usted decide si opera.
+- Se entrega "tal como esta", sin garantias. El autor no responde por perdidas, fallas del programa, de TradingView o de Bitunix, cortes de internet ni ordenes mal ejecutadas.
+- Use claves de API con permiso SOLO de trading (nunca de retiro) y no se las de a nadie.
+- Practique primero en modo PRUEBA (el programa siempre arranca asi) y opere solo con dinero que pueda perder.

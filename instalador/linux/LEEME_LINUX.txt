@@ -1,0 +1,38 @@
+EdgarEZ Sniper - como empezar (Linux)
+
+QUE NECESITA
+- Linux de 64 bits con escritorio (Ubuntu 22.04 o mas nuevo, Debian 12, Fedora, Mint...).
+- Python 3.10 o mas (casi todas las distribuciones ya lo traen).
+- TradingView Desktop para Linux (snap, .deb o AppImage) con su sesion iniciada.
+- El indicador EZ TACTICO en su grafico (el Sniper lee su panel y su tabla; sin el no hay señales).
+- Una cuenta de Bitunix (futuros) y una clave de API con permiso SOLO de trading (sin retiros).
+
+INSTALAR
+1) Descomprima el paquete:   tar -xzf EdgarEZ_Sniper_linux_*.tar.gz
+2) Entre a la carpeta y ejecute:   ./instalar.sh
+3) Lea el aviso de riesgo y escriba SI. Se instala en ~/.local/share/edgarez-sniper
+   y crea en el menu "EdgarEZ Sniper" y "TradingView para el Sniper".
+
+PRIMER USO
+1) Abra "TradingView para el Sniper" (abre TradingView con el puerto 9222 que usa el Sniper).
+   Si TradingView ya estaba abierto, cierrelo antes o pulse "Conectar" en el Sniper.
+   Si no encuentra TradingView: ponga su ruta en ~/.local/share/edgarez-sniper/sniper/config.json, "tv_ruta".
+2) Cargue su grafico con el EZ TACTICO.
+3) Abra "EdgarEZ Sniper". En Ajustes (el engranaje):
+   - pegue su API Key y Secret Key de Bitunix y pulse "Guardar": con el llavero del sistema quedan cifradas;
+   - marque que su clave tiene SOLO permiso de trading;
+   - pulse "Probar conexion". Si dice "IP no permitida", agregue en Bitunix la IP que le muestra.
+4) El programa SIEMPRE arranca en modo PRUEBA (simula, no envia nada). Practique con "Apuntar" y FUEGO.
+   El modo REAL y el modo automatico se encienden a mano en Ajustes.
+- En Linux no hay atajo de teclado global: use el boton "Apuntar".
+
+APP DEL TELEFONO (ANDROID, OPCIONAL)
+Tailscale en la PC y en el telefono con la misma cuenta, "Tailscale DNS" APAGADO en los dos
+(en Linux:  sudo tailscale set --accept-dns=false), y en el Sniper: Ajustes > Telefono > encender y escanear el QR.
+
+ACTUALIZAR
+- Descomprima la version nueva y vuelva a ejecutar ./instalar.sh. Sus claves, ajustes y vigilancias se conservan.
+
+DESINSTALAR
+- Cierre el Sniper y borre ~/.local/share/edgarez-sniper y los dos accesos de ~/.local/share/applications/edgarez-sniper*.desktop
+- Antes, cierre o revise las operaciones abiertas que vigila el Sniper.

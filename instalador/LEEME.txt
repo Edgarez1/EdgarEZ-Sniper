@@ -1,0 +1,53 @@
+EdgarEZ Sniper - como empezar (Windows)
+
+QUE NECESITA
+- Windows 10 u 11 (64 bits).
+- TradingView Desktop (Microsoft Store) con su sesion iniciada.
+- El indicador EZ TACTICO en su grafico (el Sniper lee su panel y su tabla; sin el no hay señales).
+- Una cuenta de Bitunix (futuros) y una clave de API con permiso SOLO de trading (sin retiros).
+- El programa ya trae su propio Python: no hay que instalar nada mas.
+
+INSTALAR
+1) Descomprima el .zip en cualquier carpeta y haga doble clic en Instalar.cmd.
+2) Lea y acepte el aviso de riesgo. Se instala en %LOCALAPPDATA%\EdgarEZ Sniper
+   y crea los accesos "EdgarEZ Sniper" (Escritorio y menu Inicio) y "TradingView para el Sniper".
+
+PRIMER USO
+1) Abra "TradingView para el Sniper" (abre TradingView con el puerto 9222 que usa el Sniper).
+   Si TradingView ya estaba abierto, cierrelo antes o pulse "Conectar" en el Sniper.
+2) Cargue su grafico con el EZ TACTICO.
+3) Abra "EdgarEZ Sniper". En Ajustes (el engranaje):
+   - pegue su API Key y Secret Key de Bitunix y pulse "Guardar (cifradas)": quedan cifradas con Windows en este equipo;
+   - marque que su clave tiene SOLO permiso de trading;
+   - pulse "Probar conexion". Si dice "IP no permitida", agregue en Bitunix la IP que le muestra.
+4) El programa SIEMPRE arranca en modo PRUEBA (simula, no envia nada). Practique con "Apuntar" y FUEGO.
+   El modo REAL y el modo automatico se encienden a mano en Ajustes.
+
+APP DEL TELEFONO (ANDROID, OPCIONAL)
+El telefono es un control remoto: el Sniper sigue trabajando en la PC (claves, TradingView y vigilancia),
+asi que la PC debe quedar prendida con el Sniper abierto. Las claves de Bitunix nunca pasan al telefono.
+La conexion va por Tailscale (red privada y cifrada, gratis): funciona desde cualquier lugar sin abrir puertos.
+1) Instale Tailscale en la PC (tailscale.com/download) y en el telefono (Play Store).
+   Entre con la MISMA cuenta en los dos y deje ambos "Connected".
+   IMPORTANTE: en los ajustes (Settings) de Tailscale, en la PC y en el telefono, APAGUE "Tailscale DNS"
+   ("Use Tailscale DNS"). Encendido puede volver muy lento el internet de todo el equipo (videos, paginas).
+   El Sniper no lo necesita. En la PC deje ENCENDIDO "Allow incoming connections": sin eso el telefono no entra.
+   En la PC tambien puede apagar "Use subnet routers" (no hace falta).
+   Si usa otra VPN (por ejemplo la de su proveedor de seguridad): en el telefono solo puede haber UNA VPN
+   encendida a la vez, y mientras la otra este activa no le llegan los avisos del Sniper.
+2) Pase al telefono el archivo Telefono\Sniper_Android.apk (por cable, Drive, WhatsApp, etc.) y abralo.
+   Android pedira permitir "instalar apps desconocidas" para esa aplicacion: aceptelo solo para esta instalacion.
+3) En el Sniper de la PC: Ajustes > "Telefono (app Android)" > encienda
+   "Permitir manejar el Sniper desde mi telefono". Si Windows pregunta por el firewall, pulse "Permitir".
+4) Pulse "Mostrar codigo QR" en la PC. En el telefono abra Sniper > "Escanear codigo QR" y apunte al codigo.
+5) Al entrar, el telefono pide permiso para notificaciones y para usar la bateria sin restricciones: acepte los dos.
+   Asi le llegan los avisos (señales, entradas, BE, parciales y cierres) aunque la app este cerrada.
+- Desde el telefono no se pueden ver ni cambiar las claves ni apagar el motor: eso solo se hace en la PC.
+- Si pierde el telefono: en la PC pulse "Desvincular telefonos (llave nueva)" y el telefono viejo queda sin acceso.
+
+ACTUALIZAR
+- Descomprima la version nueva y vuelva a ejecutar Instalar.cmd. Sus claves, ajustes y vigilancias se conservan.
+
+DESINSTALAR
+- Menu Inicio > EdgarEZ Sniper > "Desinstalar EdgarEZ Sniper" (pregunta si borrar tambien sus datos).
+- Antes, cierre o revise las operaciones abiertas que vigila el Sniper.

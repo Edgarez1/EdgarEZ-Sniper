@@ -1,0 +1,119 @@
+# EdgarEZ Sniper · arma los paquetes de Linux y Mac en las computadoras de GitHub.
+# - A mano: pestaña Actions > "Compilar paquetes" > Run workflow (quedan como "artifacts" de esa corrida).
+# - Al subir una etiqueta v2.5, v2.6...: ademas crea la version (Release) con los paquetes para descargar.
+name: Compilar paquetes
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['prueba']          # compilar sin publicar version
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: '3.41.6'
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04          # glibc 2.35: funciona en Ubuntu 22.04+ y distribuciones de la misma epoca o mas nuevas
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Paquetes de compilacion
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev
+      - name: Compilar la pantalla
+        working-directory: sniper_ui
+        run: |
+          flutter pub get
+          flutter build linux --release
+      - name: Armar el paquete
+        run: |
+          V="${GITHUB_REF_NAME#v}"; [ "$GITHUB_REF_TYPE" = tag ] || V="prueba-${GITHUB_SHA::7}"
+          P="EdgarEZ_Sniper_linux_$V"
+          mkdir -p "$P/sniper"
+          cp -R sniper_ui/build/linux/x64/release/bundle "$P/pantalla"
+          cp sniper/motor.py sniper/cdp.py sniper/bitunix.py sniper/claves.py sniper/servidor.py sniper/sistema.py \
+             sniper/escaner.js sniper/config.ejemplo.json sniper/tradingview_sniper.sh "$P/sniper/"
+          cp -R sniper/icono "$P/sniper/"
+          cp instalador/linux/instalar.sh instalador/linux/LEEME_LINUX.txt instalador/AVISO_DE_RIESGO.txt "$P/"
+          chmod +x "$P/instalar.sh" "$P/sniper/tradingview_sniper.sh" "$P/pantalla/sniper"
+          echo "EdgarEZ Sniper $V (Linux) - $(date +%F)" > "$P/VERSION.txt"
+          tar -czf "$P.tar.gz" "$P"
+          echo "PAQUETE=$P.tar.gz" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: ${{ env.PAQUETE }}
+
+  mac:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Compilar la pantalla (universal: chip Apple e Intel)
+        working-directory: sniper_ui
+        run: |
+          flutter pub get
+          flutter build macos --release
+      - name: Python propio (python-build-standalone, chip Apple e Intel)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p py
+          for arq in aarch64 x86_64; do
+            n=$(gh release view -R astral-sh/python-build-standalone --json assets -q '.assets[].name' \
+                | grep -E "^cpython-3\.12\.[0-9]+\+[0-9]+-${arq}-apple-darwin-install_only_stripped\.tar\.gz$" | head -1)
+            [ -n "$n" ] || { echo "No encontre Python para $arq"; exit 1; }
+            gh release download -R astral-sh/python-build-standalone -p "$n" -D py
+            [ "$arq" = aarch64 ] && mv "py/$n" py/python-arm64.tar.gz || mv "py/$n" py/python-x86_64.tar.gz
+          done
+          ls -la py
+      - name: Armar el paquete
+        run: |
+          V="${GITHUB_REF_NAME#v}"; [ "$GITHUB_REF_TYPE" = tag ] || V="prueba-${GITHUB_SHA::7}"
+          P="EdgarEZ_Sniper_mac_$V"
+          mkdir -p "$P/sniper" "$P/python"
+          cp -R sniper_ui/build/macos/Build/Products/Release/Sniper.app "$P/"
+          cp sniper/motor.py sniper/cdp.py sniper/bitunix.py sniper/claves.py sniper/servidor.py sniper/sistema.py \
+             sniper/escaner.js sniper/config.ejemplo.json sniper/tradingview_sniper.sh "$P/sniper/"
+          cp -R sniper/icono "$P/sniper/"
+          cp py/python-arm64.tar.gz py/python-x86_64.tar.gz "$P/python/"
+          cp instalador/mac/Instalar.command "instalador/mac/TradingView para el Sniper.command" instalador/mac/LEEME_MAC.txt \
+             instalador/AVISO_DE_RIESGO.txt "$P/"
+          chmod +x "$P/Instalar.command" "$P/TradingView para el Sniper.command" "$P/sniper/tradingview_sniper.sh"
+          echo "EdgarEZ Sniper $V (Mac) - $(date +%F)" > "$P/VERSION.txt"
+          ditto -c -k --sequesterRsrc --keepParent "$P" "$P.zip"
+          echo "PAQUETE=$P.zip" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: ${{ env.PAQUETE }}
+
+  version:
+    if: github.ref_type == 'tag'
+    needs: [linux, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: paquetes
+          merge-multiple: true
+      - name: Crear la version con los paquetes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" paquetes/* -R "$GITHUB_REPOSITORY" --title "EdgarEZ Sniper $GITHUB_REF_NAME" \
+            --notes "Paquetes de Linux y Mac. Lea el LEEME que viene dentro de cada uno antes de instalar." || \
+          gh release upload "$GITHUB_REF_NAME" paquetes/* -R "$GITHUB_REPOSITORY" --clobber
