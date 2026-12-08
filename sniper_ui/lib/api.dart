@@ -49,8 +49,7 @@ class Motor {
       if (dir.parent.path == dir.path) break;
       dir = dir.parent;
     }
-    if (Platform.isWindows) return r'C:\dev\EZ_Tactica\sniper';
-    return ruta(ruta(Platform.environment['HOME'] ?? '', 'EZ_Tactica'), 'sniper');
+    return ruta(File(Platform.resolvedExecutable).parent.path, 'sniper');
   }
 
   Future<String?> _leerToken() async {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # EdgarEZ Sniper · instalador para Linux (Ubuntu/Debian/Fedora con escritorio X11 o GNOME).
 # Hace: entorno de Python, config.json, compila la pantalla (Flutter) y crea el acceso "Sniper" en el menu.
-# Uso:   cd EZ_Tactica/sniper && ./instalar_linux.sh
+# Uso:   cd EdgarEZ-Sniper/sniper && ./instalar_linux.sh
 # No usa sudo: si faltan paquetes del sistema te dice el comando exacto.
 set -euo pipefail
 
@@ -69,7 +69,7 @@ cat > "$HOME/.local/share/applications/edgarez-sniper.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Sniper
-Comment=EdgarEZ Sniper - ejecutor del TACTICO en Bitunix
+Comment=EdgarEZ Sniper - ejecutor del EZ SNIPER en Bitunix
 Exec=$HOME/.local/bin/sniper
 Terminal=false
 Categories=Office;Finance;

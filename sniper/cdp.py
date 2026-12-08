@@ -116,12 +116,12 @@ JS_ALERTAS = """(async () => {
 })()"""
 
 
-# Lee las tablas que dibuja el indicador EZ TACTICO en el grafico activo (el mismo panel que ve el usuario) y el simbolo/temporalidad.
+# Lee las tablas que dibuja el indicador EZ SNIPER en el grafico activo (el mismo panel que ve el usuario) y el simbolo/temporalidad.
 JS_PLAN = """(() => {
   const w = window.TradingViewApi._activeChartWidgetWV.value();
   const model = w._chartWidget.model().model();
-  const s = model.dataSources().find(x => x.metaInfo && x.metaInfo() && x.metaInfo().shortDescription === 'EZ TACTICO');
-  if (!s) return JSON.stringify({error: 'sin_tactico'});
+  const s = model.dataSources().find(x => x.metaInfo && x.metaInfo() && /^EZ (SNIPER|T.CTICO)$/.test(x.metaInfo().shortDescription));
+  if (!s) return JSON.stringify({error: 'sin_indicador'});
   const celdas = s._graphics._primitivesCollection.dwgtablecells.get('tableCells');
   const filas = [], completas = [];
   celdas.forEach(v => { const c = Array.isArray(v) ? v[0] : v; if (!c) return;
@@ -131,7 +131,24 @@ JS_PLAN = """(() => {
   let sim = null, res = null;
   try { sim = ms.symbolInfo().name; } catch (e) {}
   try { res = ms.interval(); } catch (e) {}
-  return JSON.stringify({sim: sim, res: res, filas: filas, celdas: completas});
+  // Tendencia del grafico abierto segun la propia linea (sirve en las temporalidades que no salen en la tabla de arriba):
+  // en las velas pintadas del color actual de la linea, ¿el cierre queda por encima (alcista) o por debajo (bajista)?
+  let tend = null;
+  try {
+    const mi = s.metaInfo();
+    const i = mi.plots.findIndex(p => ((mi.styles || {})[p.id] || {}).title === 'Linea tendencial');
+    const k = mi.plots.findIndex(p => p.type === 'colorer' && p.target === mi.plots[i].id);
+    const linea = s.data(), velas = ms.bars(), ultima = linea.last();
+    const color = ultima.value[k + 1];
+    let voto = 0, n = 0;
+    for (let j = ultima.index; j > ultima.index - 600 && n < 60; j--) {
+      const v = linea.valueAt(j), c = velas.valueAt(j);
+      if (!v || !c || v[0] !== c[0] || v[k + 1] !== color || v[i + 1] == null) continue;
+      voto += Math.sign(c[4] - v[i + 1]); n++;
+    }
+    if (voto) tend = voto > 0 ? 'LONG' : 'SHORT';
+  } catch (e) {}
+  return JSON.stringify({sim: sim, res: res, tend: tend, filas: filas, celdas: completas});
 })()"""
 
 
@@ -170,7 +187,7 @@ def celdas_del_panel(d, tabla_id):
 
 
 def estadisticas_win(lineas):
-    """Acierto historico que muestra el panel del TACTICO: {'3/3': dict(lado, pct, n, rec_pct, rec_k, rec_m)} (una fila WIN por tipo de señal).
+    """Acierto historico que muestra el panel del EZ SNIPER: {'3/3': dict(lado, pct, n, rec_pct, rec_k, rec_m)} (una fila WIN por tipo de señal).
     Fila del panel: '◆ WIN 3/3 S │ <marca> 57% (7) │ 57% 4/7 │ ✓1' -> acierto total (n operaciones) y de las ultimas (k de m)."""
     import re as _re
     out = {}
@@ -188,22 +205,22 @@ def estadisticas_win(lineas):
 
 
 def parsear_plan(d):
-    """Devuelve el plan que muestra el panel del TACTICO o levanta ValueError con la razon en español."""
+    """Devuelve el plan que muestra el panel del EZ SNIPER o levanta ValueError con la razon en español."""
     import re as _re
     if d.get('error'):
-        raise ValueError('No encuentro el indicador EZ TACTICO en el grafico que esta abierto.')
+        raise ValueError('No encuentro el indicador EZ SNIPER en el grafico que esta abierto.')
     tablas = {}
     for t, r, col, x in d['filas']:
         tablas.setdefault(t, {})[(r, col)] = x
     tabla_id = next((k for k, t in tablas.items() if any(v.strip().startswith('◆') and 'SEÑAL' in v for v in t.values())), None)
     tab = tablas.get(tabla_id)
     if not tab:
-        raise ValueError('No veo el panel de señal del TACTICO en el grafico.')
+        raise ValueError('No veo el panel de señal del EZ SNIPER en el grafico.')
     fila_senal = next(r for (r, c), v in tab.items() if c == 0 and 'SEÑAL' in v and v.strip().startswith('◆'))
     senal = tab.get((fila_senal, 1), '')
     m = _re.search(r'(LONG|SHORT)\s*(\d)?', senal)
     if not m:
-        raise ValueError('El TACTICO esta ESPERANDO: no hay una señal en pantalla para apuntar.')
+        raise ValueError('El EZ SNIPER esta ESPERANDO: no hay una señal en pantalla para apuntar.')
     lado, pts = m.group(1), int(m.group(2)) if m.group(2) else None
     ma = _re.search(r'(\d+)\s*x', tab.get((fila_senal, 3), '') + ' ' + tab.get((fila_senal, 2), ''))
     ents, marcas = [], {}
@@ -250,11 +267,11 @@ def parsear_plan(d):
                 panel_celdas=celdas_del_panel(d, tabla_id))
 
 
-# Ajustes que tiene el TACTICO en el grafico (los que usted cambia en el cuadro de configuracion del indicador): id -> [nombre, grupo, valor]
+# Ajustes que tiene el EZ SNIPER en el grafico (los que usted cambia en el cuadro de configuracion del indicador): id -> [nombre, grupo, valor]
 JS_AJUSTES = """(() => {
   const m = window.TradingViewApi._activeChartWidgetWV.value()._chartWidget.model().model();
-  const s = m.dataSources().find(x => x.metaInfo && x.metaInfo() && x.metaInfo().shortDescription === 'EZ TACTICO');
-  if (!s) return JSON.stringify({error: 'sin_tactico'});
+  const s = m.dataSources().find(x => x.metaInfo && x.metaInfo() && /^EZ (SNIPER|T.CTICO)$/.test(x.metaInfo().shortDescription));
+  if (!s) return JSON.stringify({error: 'sin_indicador'});
   const mi = s.metaInfo(); const st = s.properties().childs().inputs.state();
   const out = {};
   for (const i of mi.inputs) {
@@ -267,7 +284,7 @@ JS_AJUSTES = """(() => {
 
 
 def diferencias_ajustes(antes, ahora):
-    """Lista legible de lo que cambio entre dos lecturas de ajustes del TACTICO."""
+    """Lista legible de lo que cambio entre dos lecturas de ajustes del EZ SNIPER."""
     if set(antes) != set(ahora):
         return ['El indicador se actualizo (cambio su codigo o sus ajustes).']
     out = []
@@ -315,7 +332,7 @@ def mapa_simbolos(listas, permitidos):
 
 
 def leer_tabla_mtf(filas):
-    """Señales de la tabla de temporalidades del TACTICO: [{'tf': '5m', 'lado': 'LONG', 'pts': 2, 'precio': '83.41', 'tres': False}]."""
+    """Señales de la tabla de temporalidades del EZ SNIPER: [{'tf': '5m', 'lado': 'LONG', 'pts': 2, 'precio': '83.41', 'tres': False}]."""
     import re as _re
     tablas = {}
     for f in filas:
@@ -339,7 +356,7 @@ def leer_tabla_mtf(filas):
 
 
 def r_total_estadisticas(d):
-    """R total que muestra la tabla ESTADISTICAS del TACTICO (neto de comisiones, en R), o None si la tabla no aparece.
+    """R total que muestra la tabla ESTADISTICAS del EZ SNIPER (neto de comisiones, en R), o None si la tabla no aparece.
     Fila: 'R total │ +29 R  (+$28999.9)' -> 29.0"""
     tablas = {}
     for t, r, col, x in d.get('filas', []):
@@ -359,3 +376,51 @@ def datos_de_escaner(r):
                 filas=[[f[0], f[1], f[2], f[3]] for f in filas],
                 celdas=[dict(t=f[0], r=f[1], c=f[2], x=f[3], fg=f[4], bg=f[5] if len(f) > 5 else None,
                              sp=f[6] if len(f) > 6 else 1, al=f[7] if len(f) > 7 else 'left') for f in filas])
+
+
+# ---------------------------------------------------------------- la mira de la ventana (solo lectura)
+def grafico_a_la_vista(puerto=PUERTO):
+    """Conexion con la pestaña de grafico que se esta viendo (si hay varias; si no se distingue, la primera)."""
+    with urllib.request.urlopen('http://127.0.0.1:%d/json/list' % puerto, timeout=3) as r:
+        urls = [p['webSocketDebuggerUrl'] for p in json.loads(r.read().decode('utf-8'))
+                if p.get('type') == 'page' and 'tradingview.com/chart' in p.get('url', '')]
+    if len(urls) > 1:
+        for url in urls:
+            con = CDP(url)
+            if con.evaluar('document.visibilityState', 5) == 'visible':
+                return con
+            con.cerrar()
+    return CDP(pagina_grafico(puerto))
+
+
+def _temporalidad(res):
+    res = str(res or '')
+    if res.isdigit():
+        m = int(res)
+        return '%dh' % (m // 60) if m >= 60 and m % 60 == 0 else '%dm' % m
+    return (res if res[:1].isdigit() else '1' + res).replace('D', 'd').replace('W', 'S')
+
+
+def leer_radar(d):
+    """De lo que devuelve JS_PLAN saca las confirmaciones T D W del grafico abierto, esperando o con la señal ya disparada."""
+    import re as _re
+    filas = {}
+    for t, r, c, x in d.get('filas') or []:
+        filas.setdefault((t, r), {})[c] = str(x).strip()
+    senal = flecha = None
+    for f in filas.values():
+        primero = f.get(0, '')
+        if primero.startswith('◆') and 'SEÑAL' in primero:
+            senal = f
+        elif primero.startswith('▸') and f.get(1) in ('▲', '▼'):
+            flecha = f[1]                                   # la tendencia de la temporalidad abierta
+    if not senal:
+        return None
+    tdw = dict(_re.findall(r'([TDW])\((\d)\)', senal.get(2, '')))
+    if len(tdw) != 3:
+        return None
+    activa = _re.search(r'\b(LONG|SHORT)\b', senal.get(1, ''))
+    segun_tabla = {'▲': 'LONG', '▼': 'SHORT'}.get(flecha)
+    lado = activa.group(1) if activa else (segun_tabla or d.get('tend') or 'LONG')
+    return dict(sim=str(d.get('sim') or '').split(':')[-1], tf=_temporalidad(d.get('res')), lado=lado, senal=bool(activa),
+                t=tdw['T'] != '0', d=tdw['D'] != '0', w=tdw['W'] != '0')

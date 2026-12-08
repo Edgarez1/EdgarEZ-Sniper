@@ -19,16 +19,16 @@ class MarcoHoja extends StatelessWidget {
   final bool insignia;
 
   @override
-  Widget build(BuildContext context) => Container(
-        color: C.panel,
+  Widget build(BuildContext context) => CustomPaint(
+        painter: FondoNeon(s.real),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           ArrastrarVentana(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(18, 14, 12, 8),
               child: Row(children: [
                 if (insignia) ...[Insignia(s.real), const SizedBox(width: 10)],
-                Text(titulo, style: st(15.5, peso: FontWeight.w700)),
-                const Spacer(),
+                Expanded(child: Text(titulo.toUpperCase(), style: tit(12.5, espaciado: 2))),
+                const SizedBox(width: 8),
                 _Cerrar(() => s.abrir(null)),
               ]),
             ),
@@ -134,6 +134,7 @@ class _ConfirmarHojaState extends State<ConfirmarHoja> {
     final s = widget.s;
     final largo = p['largo'] == true;
     final ok = p['ok'] == true;
+    final c = largo ? C.verdeTxt : C.rojo;
     final avisos = (p['avisos'] as List?) ?? [];
     final errores = (p['errores'] as List?) ?? [];
     final panel = (p['panel'] as List?) ?? [];
@@ -146,37 +147,61 @@ class _ConfirmarHojaState extends State<ConfirmarHoja> {
         for (final a in errores) _linea(Icons.cancel, a as String, C.rojo),
         if (avisos.isNotEmpty || errores.isNotEmpty) const SizedBox(height: 10),
         Row(children: [
-          Expanded(child: Boton('Cancelar', onTap: () => s.abrir(null), alto: 44, size: 14)),
+          Expanded(child: Boton('Cancelar', onTap: () => s.abrir(null), alto: 50, size: 13)),
           const SizedBox(width: 10),
           Expanded(
             flex: 2,
             child: Boton(s.real ? 'FUEGO · REAL' : 'FUEGO · PRUEBA',
-                onTap: ok && !enviando ? _fuego : null, cargando: enviando, color: C.verde, colorTexto: Colors.white, alto: 44, size: 14.5, peso: FontWeight.w800, brillo: true),
+                onTap: ok && !enviando ? _fuego : null,
+                cargando: enviando,
+                color: C.verde,
+                colorTexto: Colors.white,
+                alto: 50,
+                size: 15.5,
+                brillo: true,
+                icono: Icons.my_location_rounded),
           ),
         ]),
       ]),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-          Text('${p['sim']}', style: st(24, peso: FontWeight.w800, espaciado: 0.3)),
-          const SizedBox(width: 12),
-          Chip2(largo ? 'LONG' : 'SHORT', largo ? C.verdeTxt : C.rojo, size: 12),
-          const SizedBox(width: 6),
-          Chip2('${p['apal']}x', C.ambar, size: 12),
-          const SizedBox(width: 10),
-          Text('${p['tf'] ?? ''}${p['pts'] != null ? ' · ${p['pts']}/3' : ''}', style: st(13, color: C.suave)),
-        ]),
-        const SizedBox(height: 4),
-        Text('Ultimo precio en Bitunix: ${p['ultimo']}', style: st(11.5, color: C.suave)),
-        const SizedBox(height: 12),
-        if (panel.isNotEmpty) ...[PanelTactico(panel), const SizedBox(height: 12)],
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Tarjeta(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
-          child: Column(children: [
-            _filaTabla(['ENTRADA', 'TIPO', 'MARGEN', 'PRECIO', 'CANTIDAD'], cabecera: true),
-            for (final f0 in (p['filas'] as List)) _filaEntrada(f0 as Map),
+          borde: c.withValues(alpha: 0.6),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          child: Row(children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(colors: [c.withValues(alpha: 0.35), c.withValues(alpha: 0.05)]),
+                border: Border.all(color: c.withValues(alpha: 0.8), width: 1.3),
+              ),
+              child: Icon(largo ? Icons.north_east_rounded : Icons.south_east_rounded, color: c, size: 22),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('${p['sim']}', style: tit(17, espaciado: 1))),
+                const SizedBox(height: 6),
+                Wrap(spacing: 5, runSpacing: 4, children: [
+                  Chip2(largo ? 'LONG' : 'SHORT', c),
+                  Chip2('${p['apal']}x', C.ambar),
+                  if ('${p['tf'] ?? ''}'.isNotEmpty || p['pts'] != null) Chip2('${p['tf'] ?? ''}${p['pts'] != null ? ' · ${p['pts']}/3' : ''}', C.azul),
+                ]),
+              ]),
+            ),
+            const SizedBox(width: 8),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text('EN BITUNIX', style: tit(7.5, color: C.tenue)),
+              const SizedBox(height: 4),
+              Text('${p['ultimo']}', style: num_(16, color: c, peso: FontWeight.w800)),
+            ]),
           ]),
         ),
-        const SizedBox(height: 12),
+        if (panel.isNotEmpty) ...[const SizedBox(height: 10), PanelIndicador(panel)],
+        titulo('Entradas'),
+        for (final f0 in (p['filas'] as List)) _filaEntrada(f0 as Map, c),
+        titulo('Plan'),
         Tarjeta(
           padding: EdgeInsets.zero,
           child: Column(children: [
@@ -210,39 +235,40 @@ class _ConfirmarHojaState extends State<ConfirmarHoja> {
         ]),
       );
 
-  static const _flex = [3, 3, 3, 4, 4];
-
-  Widget _filaTabla(List<String> t, {bool cabecera = false}) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 5),
-        child: Row(children: [
-          for (final (i, x) in t.indexed)
-            Expanded(
-              flex: _flex[i],
-              child: Text(x,
-                  textAlign: i == 0 ? TextAlign.left : TextAlign.right,
-                  style: cabecera ? st(10.5, color: C.suave, peso: FontWeight.w600, espaciado: 0.6) : st(13.5)),
-            ),
-        ]),
-      );
-
-  Widget _filaEntrada(Map f) {
+  /// Una entrada del plan: numero, tipo, precio, margen y cantidad.
+  Widget _filaEntrada(Map f, Color c) {
     final mer = f['tipo'] == 'MERCADO';
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+    final tono = mer ? c : C.azul;
+    Widget dato(String t, String v, int flex, {Color color = C.texto}) => Expanded(
+          flex: flex,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text(t, style: tit(6.8, color: C.tenue, espaciado: 0.8)),
+            const SizedBox(height: 2),
+            FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: Text(v, style: num_(12.5, color: color))),
+          ]),
+        );
+    return Container(
+      margin: const EdgeInsets.only(bottom: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(color: C.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: tono.withValues(alpha: 0.4))),
       child: Row(children: [
-        Expanded(flex: _flex[0], child: Text('E${f['n']} ${mer ? '✓' : '○'}', style: st(14, peso: FontWeight.w800))),
-        Expanded(flex: _flex[1], child: Align(alignment: Alignment.centerRight, child: Chip2(mer ? 'MERCADO' : 'LÍMITE', mer ? C.verdeTxt : C.azul, size: 9.5))),
-        Expanded(flex: _flex[2], child: Text('${f['margen']}', textAlign: TextAlign.right, style: st(13.5))),
-        Expanded(flex: _flex[3], child: Text('${f['precio']}', textAlign: TextAlign.right, style: st(13.5))),
-        Expanded(flex: _flex[4], child: Text('${f['cantidad']}', textAlign: TextAlign.right, style: st(13.5))),
+        Text('E${f['n']} ${mer ? '✓' : '○'}', style: tit(11, color: tono, espaciado: 0.5)),
+        const SizedBox(width: 8),
+        Expanded(flex: 5, child: Align(alignment: Alignment.centerLeft, child: FittedBox(fit: BoxFit.scaleDown, child: Chip2(mer ? 'MERCADO' : 'LÍMITE', tono, size: 9.5)))),
+        const SizedBox(width: 6),
+        dato('PRECIO', '${f['precio']}', 6),
+        const SizedBox(width: 6),
+        dato('MARGEN', '${f['margen']}', 4, color: C.suave),
+        const SizedBox(width: 6),
+        dato('CANTIDAD', '${f['cantidad']}', 4, color: C.suave),
       ]),
     );
   }
 }
 
-/// El panel del TACTICO dibujado con sus mismos textos y colores (una miniatura del panel del grafico).
-class PanelTactico extends StatelessWidget {
-  const PanelTactico(this.celdas, {super.key});
+/// El panel del EZ SNIPER dibujado con sus mismos textos y colores (una miniatura del panel del grafico).
+class PanelIndicador extends StatelessWidget {
+  const PanelIndicador(this.celdas, {super.key});
   final List celdas;
   static const _peso = [2, 1, 1, 1];
 
@@ -254,7 +280,7 @@ class PanelTactico extends StatelessWidget {
       filas.putIfAbsent(c['r'] as int, () => []).add(c);
     }
     final orden = filas.keys.where((r) => filas[r]!.any((c) => (c['x'] as String).trim().isNotEmpty)).toList()..sort();
-    // Del mismo tamaño que el panel del TACTICO en TradingView (unos 340 px de ancho), centrado.
+    // Del mismo tamaño que el panel del EZ SNIPER en TradingView (unos 340 px de ancho), centrado.
     return Center(
       child: ConstrainedBox(
         // si las letras estan agrandadas (tamaño Mediana/Pequeña), el cuadro se ensancha igual para que no se corten los textos
@@ -460,7 +486,7 @@ class SenalHoja extends StatelessWidget {
     final sim = '${d['sim']}', tf = '${d['tf']}';
     return MarcoHoja(
       s: s,
-      titulo: d['sube'] == true ? 'La señal subio a 3/3' : 'Nueva señal del TACTICO',
+      titulo: d['sube'] == true ? 'La señal subio a 3/3' : 'Nueva señal del EZ SNIPER',
       pie: Row(children: [
         Expanded(
           child: Boton('Ver en grafico', onTap: () async {
@@ -500,7 +526,7 @@ class SenalHoja extends StatelessWidget {
             const SizedBox(height: 8),
             Text('Precio de la linea: ${d['precio'] ?? '—'}', style: st(12.5, color: C.suave)),
             const SizedBox(height: 4),
-            Text('Confirmada en el panel del TACTICO en $tf. Apuntar abre Confirmar entrada con el plan de esa temporalidad; '
+            Text('Confirmada en el panel del EZ SNIPER en $tf. Apuntar abre Confirmar entrada con el plan de esa temporalidad; '
                 'Ver en grafico pone $tf de ${sim.replaceAll('USDT', '')} en su TradingView.',
                 style: st(11.5, color: C.suave, alto: 1.4)),
               ]),
@@ -596,9 +622,9 @@ class _ManualHojaState extends State<ManualHoja> {
               Text('Lado', style: st(11, color: C.suave)),
               const SizedBox(height: 4),
               Row(children: [
-                Boton('LONG', onTap: () => setState(() => largo = true), color: largo ? C.verde : C.tarjeta2, colorTexto: Colors.white, alto: 34, ancho: 70),
+                Boton('LONG', onTap: () => setState(() => largo = true), color: largo ? C.verde : C.tarjeta2, colorTexto: Colors.white, alto: 34, ancho: 78, relleno: 5),
                 const SizedBox(width: 6),
-                Boton('SHORT', onTap: () => setState(() => largo = false), color: !largo ? const Color(0xFFDA3633) : C.tarjeta2, colorTexto: Colors.white, alto: 34, ancho: 70),
+                Boton('SHORT', onTap: () => setState(() => largo = false), color: !largo ? const Color(0xFFDA3633) : C.tarjeta2, colorTexto: Colors.white, alto: 34, ancho: 78, relleno: 5),
               ]),
             ]),
             _c('Apalanc. x', apal, ancho: 80),
@@ -747,7 +773,7 @@ class _AjustesHojaState extends State<AjustesHoja> {
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
           child: Text(
-              'Revisa el TACTICO de todas sus monedas permitidas en segundo plano, sin tocar su grafico, y avisa cuando nace una señal. '
+              'Revisa el EZ SNIPER de todas sus monedas permitidas en segundo plano, sin tocar su grafico, y avisa cuando nace una señal. '
               'Solo avisa: nunca dispara sin que usted pulse FUEGO.',
               style: st(12, color: C.suave, alto: 1.4)),
         ),
@@ -778,7 +804,7 @@ class _AjustesHojaState extends State<AjustesHoja> {
           child: Text(
               minR <= 0
                   ? 'Sin filtro: avisa todas las señales.'
-                  : 'Solo avisa si el TACTICO de esa moneda, en esa temporalidad, lleva ${minR.toStringAsFixed(0)} R o mas '
+                  : 'Solo avisa si el EZ SNIPER de esa moneda, en esa temporalidad, lleva ${minR.toStringAsFixed(0)} R o mas '
                       '(neto, con comisiones). Las demas se anotan como descartadas.',
               style: st(11.5, color: C.suave, alto: 1.4)),
         ),
@@ -972,7 +998,7 @@ class _AjustesHojaState extends State<AjustesHoja> {
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
           child: Text(
-              'Cuando el escaner confirma una señal nueva en una moneda marcada, el Sniper arma el plan del TACTICO y pulsa FUEGO solo. '
+              'Cuando el escaner confirma una señal nueva en una moneda marcada, el Sniper arma el plan del indicador y pulsa FUEGO solo. '
               'El vigilante maneja el BE como siempre. Solo entra en señales que nacen despues de encenderlo. '
               '${s.real ? 'Modo REAL: entra con dinero real.' : 'Modo PRUEBA: solo simula (no envia nada).'}',
               style: st(12, color: C.suave, alto: 1.4)),
@@ -1127,7 +1153,7 @@ class _AjustesHojaState extends State<AjustesHoja> {
         if (!esMovil) titulo('Pantalla'),
         if (!esMovil) Tarjeta(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Row(children: [
+          child: Column(children: [Row(children: [
             Expanded(child: Text('Tamaño del Sniper (para que ocupe menos grafico)', style: st(13))),
             for (final (nombre, k) in const [('Grande', 1.0), ('Mediana', 0.85), ('Pequeña', 0.72)]) ...[
               const SizedBox(width: 6),
@@ -1139,7 +1165,11 @@ class _AjustesHojaState extends State<AjustesHoja> {
                   size: 12,
                   ancho: 84),
             ],
-          ]),
+          ]), const SizedBox(height: 10), Row(children: [
+            Expanded(child: Text('Radar siempre girando (usa mas procesador). Apagado: gira solo cuando el grafico abierto espera una señal', style: st(13))),
+            const SizedBox(width: 12),
+            Interruptor(s.radarFijo, s.ponerRadarFijo),
+          ])]),
         ),
         titulo('Lectura'),
         Tarjeta(
@@ -1178,7 +1208,7 @@ class _AjustesHojaState extends State<AjustesHoja> {
                 Interruptor(aj['tp1_extra'] == true, (v) => setState(() => aj['tp1_extra'] = v))),
             _fila('Modo de posicion en Bitunix',
                 _desplegable('modo_pos', {'auto': 'Automatico (segun su cuenta)', 'HEDGE': 'Cobertura (hedge)', 'ONE_WAY': 'Un solo sentido'})),
-            _fila('Manejo de la operacion', _desplegable('manejo', {'B': 'Original: BE + parcial, sin TP', 'A': 'TACTICO: TP1/TP2 en Bitunix'})),
+            _fila('Manejo de la operacion', _desplegable('manejo', {'B': 'Original: BE + parcial, sin TP', 'A': 'EZ SNIPER: TP1/TP2 en Bitunix'})),
           ]),
         ),
         titulo('Avisos «¿esta seguro?»'),

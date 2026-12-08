@@ -28,7 +28,7 @@ archivos) y `claves.py` (donde se guardan las claves).
 - Opcional, para guardar las claves en el llavero: `sudo apt install libsecret-tools`
 - Opcional, para que el Sniper **hable** cuando sale una señal ("Long en A P R, cinco minutos, tres de tres"):
   `sudo apt install speech-dispatcher` (o `espeak-ng`). Se apaga en Ajustes > Escaner de señales.
-- TradingView Desktop (el Sniper lee el TACTICO desde el, por el puerto de depuracion 9222).
+- TradingView Desktop (el Sniper lee el EZ SNIPER desde el, por el puerto de depuracion 9222).
 
 ## Instalar
 
@@ -46,7 +46,7 @@ menu (y el comando `sniper`). No usa `sudo`: si falta algo, te dice el comando.
 1. Abre TradingView con el puerto del Sniper: `./tradingview_sniper.sh`
    (si lo instalaste en un sitio raro: `TV_RUTA=/ruta/al/programa ./tradingview_sniper.sh`, o pon `"tv_ruta"` en `config.json`).
    Si es un AppImage y no abre por permisos de sandbox, pon `"tv_argumentos": ["--no-sandbox"]` en `config.json`.
-2. Abre tu grafico con el **EZ TACTICO** (el escaner lo lee de ahi) e inicia sesion en TradingView.
+2. Abre tu grafico con el **EZ SNIPER** (el escaner lo lee de ahi) e inicia sesion en TradingView.
 3. Abre **Sniper** desde el menu. En **Ajustes** pon las claves de Bitunix (permiso de **solo trading, sin retiros**) y marca la casilla.
 4. En Bitunix agrega la **IP publica** de este equipo a la clave de API. Si la rechaza, la pantalla te muestra la IP.
 5. Siempre arranca en **modo PRUEBA**. Antes de encender REAL, prueba el flujo completo: Apuntar -> Confirmar -> resultado simulado.

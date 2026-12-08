@@ -1,6 +1,6 @@
-# EdgarEZ Sniper: ejecutor de señales del EZ-TACTICO para Bitunix. Etapa 1: MODO PRUEBA (no abre ninguna orden).
-# Recibe la alerta de TradingView (el mismo texto que ya manda el TACTICO), la valida y escribe en
-# registro.jsonl lo que haria. El tamaño sale de la alerta: el TACTICO ya calcula capital, riesgo y apalancamiento.
+# EdgarEZ Sniper: ejecutor de señales del EZ-EZ SNIPER para Bitunix. Etapa 1: MODO PRUEBA (no abre ninguna orden).
+# Recibe la alerta de TradingView (el mismo texto que ya manda el EZ SNIPER), la valida y escribe en
+# registro.jsonl lo que haria. El tamaño sale de la alerta: el EZ SNIPER ya calcula capital, riesgo y apalancamiento.
 import json, re, sys, time, hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -39,7 +39,7 @@ def leer_alerta(texto):
 
 
 def leer_evento(texto):
-    # Avisos de gestion del TACTICO: "TP1 TAOUSDT.P 1 | LONG | SL 218.2" (cierra la mitad y SL a break-even),
+    # Avisos de gestion del EZ SNIPER: "TP1 TAOUSDT.P 1 | LONG | SL 218.2" (cierra la mitad y SL a break-even),
     # "SL TAOUSDT.P 1 | LONG | SL 219.0" (el stop sube con la linea) y "CIERRE TAOUSDT.P 1 | LONG | GIRO". Otro texto: None.
     m = re.match(r'^(TP1|SL|CIERRE)\s+(\S+)\s+(\S+)\s*\|\s*(LONG|SHORT)\s*\|\s*(.+?)\s*$', texto.strip())
     if not m:

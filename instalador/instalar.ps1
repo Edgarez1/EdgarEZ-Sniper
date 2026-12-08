@@ -64,4 +64,4 @@ if (-not $SinAccesos) {
     }
 }
 
-Aviso("EdgarEZ Sniper quedo instalado en:`n$Destino`n`nPasos:`n1) Abra 'TradingView para el Sniper' (menu Inicio) y cargue su grafico con el EZ TACTICO.`n2) Abra 'EdgarEZ Sniper'. En Ajustes ponga sus claves de Bitunix (solo trading, sin retiros).`n3) Siempre arranca en modo PRUEBA: practique antes de encender REAL.`n`nMas detalles en LEEME.txt.")
+Aviso("EdgarEZ Sniper quedo instalado en:`n$Destino`n`nPasos:`n1) Abra 'TradingView para el Sniper' (menu Inicio) y cargue su grafico con el EZ SNIPER.`n2) Abra 'EdgarEZ Sniper'. En Ajustes ponga sus claves de Bitunix (solo trading, sin retiros).`n3) Siempre arranca en modo PRUEBA: practique antes de encender REAL.`n`nMas detalles en LEEME.txt.")

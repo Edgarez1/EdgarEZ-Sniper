@@ -1,5 +1,5 @@
 # EdgarEZ Sniper · MOTOR
-# Toda la logica del Sniper sin ventanas: Bitunix (saldo, ordenes, SL), TradingView (panel del TACTICO, alertas, ajustes),
+# Toda la logica del Sniper sin ventanas: Bitunix (saldo, ordenes, SL), TradingView (panel del EZ SNIPER, alertas, ajustes),
 # el vigilante (BE, parcial, limites), las claves cifradas y el atajo F8. La pantalla (Flutter, carpeta sniper_ui) le habla
 # por HTTP en 127.0.0.1 con una clave de sesion (motor.token). El motor sigue vigilando aunque se cierre la pantalla.
 import atexit, calendar, json, math, os, re, secrets, signal, subprocess, sys, threading, time, traceback, urllib.request, uuid
@@ -31,11 +31,11 @@ AJ_DEF = dict(be_r=1.0, parcial_pct=25.0, cancelar_limites=True, tp1_extra=False
               # automatico: entra solo en las monedas marcadas cuando el escaner confirma una señal
               be_stop='LAST_PRICE', tp_limite=True, parcial_maker=True, parcial_maker_espera_s=120, tp1_regla=True, tp1_parcial_pct=25.0, tp1_sl_frac=0.5, auto_win_min=50, auto_win_n=5, auto=False, auto_monedas=[], auto_tfs=['3m', '5m', '15m'], auto_pts=[3], auto_max_abiertas=3,
               auto_perdida_dia=6.0, auto_dist_pct=1.0,
-              # escaner: solo avisa de monedas cuyo TACTICO gana al menos esto en ESTADISTICAS (R total neto) en esa temporalidad;
+              # escaner: solo avisa de monedas cuyo EZ SNIPER gana al menos esto en ESTADISTICAS (R total neto) en esa temporalidad;
               # 0 = sin filtro. Para leerlo, la señal se confirma con un calculo de escaner_min_r_velas velas (como el grafico).
               escaner_min_r=0.0, escaner_min_r_velas=12000)
 AUTO = AQUI / 'auto.json'
-TFS_TACTICO = ['1m', '3m', '5m', '15m', '1h', '4h', '8h', '1d']
+TFS_SNIPER = ['1m', '3m', '5m', '15m', '1h', '4h', '8h', '1d']
 TF_RES = {'1m': '1', '3m': '3', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '2h': '120', '4h': '240', '8h': '480',
           '1d': 'D', '1D': 'D'}
 TF_MIN = {'1m': 1, '3m': 3, '5m': 5, '15m': 15, '30m': 30, '1h': 60, '2h': 120, '4h': 240, '8h': 480, '1d': 1440}
@@ -133,7 +133,7 @@ class Motor:
         self.disponible = None
         self.posiciones = []
         self.conexion = ('conectando', '')          # estado de Bitunix: ok / ip / error
-        self.tv = dict(estado='conectando', alertas=0, tactico='', flash=None, flash_hasta=0)
+        self.tv = dict(estado='conectando', alertas=0, indicador='', flash=None, flash_hasta=0, radar=None)
         self.eventos, self.seq = [], 0
         # avisos para el telefono (notificaciones con la app cerrada): /avisos espera hasta que haya algo nuevo
         self.avisos, self.aviso_seq, self.aviso_cv = [], 0, threading.Condition()
@@ -146,7 +146,7 @@ class Motor:
         self._exe_tv = None
         self._hk_tid = None
         self.apagar = threading.Event()
-        # escaner: revisa el TACTICO de todas las monedas permitidas en sesiones invisibles de TradingView
+        # escaner: revisa el EZ SNIPER de todas las monedas permitidas en sesiones invisibles de TradingView
         self.esc = dict(estado='apagado', monedas=0, revisadas=0, actual='', vuelta=None, hora=None, error='')
         self.senales = {}                      # 'SOLUSDT' -> [{'tf','lado','pts','precio','tres','desde','sim'}]
         self._esc_mapa, self._esc_mapa_t, self._esc_primera = {}, 0, True
@@ -237,7 +237,7 @@ class Motor:
         self.evento('log', texto=texto, nivel=nivel)
 
     def iniciar(self):
-        for f in (self._bucle_cuenta, self._bucle_vigia, self._bucle_tv, self._bucle_escaner, self._bucle_latido):
+        for f in (self._bucle_cuenta, self._bucle_vigia, self._bucle_tv, self._bucle_radar, self._bucle_escaner, self._bucle_latido):
             threading.Thread(target=f, daemon=True, name=f.__name__).start()
         self._iniciar_hotkey()
         threading.Thread(target=self.conectar_tv, daemon=True).start()
@@ -357,7 +357,7 @@ class Motor:
             return dict(
                 version=VERSION, real=self.real, saldo=self.disponible, modo_pos=self.modo_pos,
                 bitunix=dict(estado=self.conexion[0], detalle=self.conexion[1]),
-                tv=dict(estado=tv['estado'], alertas=tv['alertas'], tactico=tv['tactico'], flash=tv['flash']),
+                tv=dict(estado=tv['estado'], alertas=tv['alertas'], indicador=tv['indicador'], flash=tv['flash'], radar=tv.get('radar')),
                 vigilando=sum(1 for v in self.vigias.values() if not v.get('hecho')),
                 resumen=None if not pos else dict(
                     total=('%s$%.2f' % ('+' if tot >= 0 else '-', abs(tot)), 'up' if tot >= 0 else 'down'),
@@ -369,7 +369,7 @@ class Motor:
                 registro=str(REGISTRO),
                 eventos=[e for e in self.eventos if e['id'] > desde], ultimo=self.seq)
 
-    # ================= TradingView: conexion, alertas y ajustes del TACTICO =================
+    # ================= TradingView: conexion, alertas y ajustes del EZ SNIPER =================
     def _tv_puerto_ok(self):
         try:
             with urllib.request.urlopen('http://127.0.0.1:%d/json/version' % cdp.PUERTO, timeout=1.5):
@@ -435,14 +435,14 @@ class Motor:
                     if 'error' not in aj:
                         previo, self._ajustes_tac = self._ajustes_tac, aj
                         cap, rie, tope = cdp.resumen_ajustes(aj)
-                        self.tv['tactico'] = 'TACTICO: capital $%s · riesgo %s %%%s' % (
+                        self.tv['indicador'] = 'EZ SNIPER: capital $%s · riesgo %s %%%s' % (
                             fmt(cap, 2) if cap is not None else '?', fmt(rie, 2) if rie is not None else '?', ' · tope %sx' % fmt(tope, 0) if tope else '')
                         if previo is not None:
                             cambios = cdp.diferencias_ajustes(previo, aj)
                             if cambios:
                                 for ln in cambios[:12]:
-                                    self.log('TACTICO cambio: ' + ln, 'aviso')
-                                self.tv['flash'] = 'TACTICO cambio: ' + '; '.join(cambios[:2]) + (' (+%d)' % (len(cambios) - 2) if len(cambios) > 2 else '') + '. Vuelva a pulsar Apuntar.'
+                                    self.log('EZ SNIPER cambio: ' + ln, 'aviso')
+                                self.tv['flash'] = 'EZ SNIPER cambio: ' + '; '.join(cambios[:2]) + (' (+%d)' % (len(cambios) - 2) if len(cambios) > 2 else '') + '. Vuelva a pulsar Apuntar.'
                                 self.tv['flash_hasta'] = time.time() + 90
                                 self.evento('sonido')
                 r = json.loads(con.evaluar(cdp.JS_DISPAROS))
@@ -468,6 +468,27 @@ class Motor:
                     self.tv['estado'] = 'sin_conectar'
                 self.apagar.wait(6)
 
+    def _bucle_radar(self):
+        """Para la mira de la ventana: mira (solo lectura) las confirmaciones T D W del grafico que esta a la vista."""
+        con, hasta = None, 0
+        while not self.apagar.is_set():
+            try:
+                if con is None or time.time() > hasta:                  # cada 10 s revisa cual pestaña se esta viendo
+                    if con:
+                        con.cerrar()
+                    con = None
+                    con = cdp.grafico_a_la_vista()
+                    hasta = time.time() + 10
+                d = json.loads(con.evaluar(cdp.JS_PLAN, 5))
+                self.tv['radar'] = None if d.get('error') else cdp.leer_radar(d)
+                self.apagar.wait(0.4)
+            except Exception:
+                if con:
+                    con.cerrar()
+                con = None
+                self.tv['radar'] = None
+                self.apagar.wait(5)
+
     @staticmethod
     def _id_disparo(f):
         for k in ('fire_id', 'id'):
@@ -490,7 +511,7 @@ class Motor:
         anotar('disparo_tv', dict(crudo=f))
         texto = next((t for t in self._textos(f) if re.match(r'^\s*(LONG|SHORT|TP1|SL|CIERRE)\s+\S+\s+\S+', t)), None)
         if not texto:
-            self.log('TradingView disparo una alerta que no es del TACTICO: %s' % str(f.get('message') or f.get('name') or '')[:80])
+            self.log('TradingView disparo una alerta que no es del EZ SNIPER: %s' % str(f.get('message') or f.get('name') or '')[:80])
             return
         edad = None
         for k in ('fire_time', 'time', 'bar_time'):
@@ -503,13 +524,13 @@ class Motor:
                 break
         self.evento('sonido')
         if servidor.leer_evento(texto):
-            self.log('Aviso del TACTICO: ' + texto, 'aviso')
-            self.evento('aviso', titulo='Aviso del TACTICO', texto=texto + '\n\nPor ahora la gestion (TP1, mover SL, cerrar) se hace a mano.')
+            self.log('Aviso del EZ SNIPER: ' + texto, 'aviso')
+            self.evento('aviso', titulo='Aviso del EZ SNIPER', texto=texto + '\n\nPor ahora la gestion (TP1, mover SL, cerrar) se hace a mano.')
             return
         if edad is not None and edad > 120:
             self.log('Señal vencida (%d s), no la abro: %s' % (edad, texto), 'aviso')
             return
-        self.log('Señal del TACTICO: ' + texto, 'ok')
+        self.log('Señal del EZ SNIPER: ' + texto, 'ok')
         try:
             a = servidor.leer_alerta(texto)
         except ValueError as e:
@@ -559,13 +580,13 @@ class Motor:
         sen = [x for xs in self.senales.values() for x in xs if (ahora - x['desde']) / 60 <= self._vida(x['tf'])]
         sen.sort(key=lambda x: (-x['desde'], -x['pts']))
         return dict(self.esc, activo=bool(self.aj.get('escaner', True)), pts=self.aj.get('escaner_pts', [2, 3]),
-                    tfs=self.aj.get('escaner_tfs', TFS_TACTICO),
+                    tfs=self.aj.get('escaner_tfs', TFS_SNIPER),
                     senales=[dict(sim=x['sim'], tf=x['tf'], lado=x['lado'], pts=x['pts'], precio=x['precio'], tres=x['tres'],
                                   min=int((ahora - x['desde']) // 60), nueva=ahora - x['desde'] < 300 and not x.get('inicial'))
                              for x in sen[:40]])
 
     def _pasa_aviso(self, x):
-        return (bool(self.aj.get('escaner', True)) and x['tf'].lower() in set(self.aj.get('escaner_tfs', TFS_TACTICO))
+        return (bool(self.aj.get('escaner', True)) and x['tf'].lower() in set(self.aj.get('escaner_tfs', TFS_SNIPER))
                 and int(x['pts']) in self.aj.get('escaner_pts', [2, 3]))
 
     def _pasa_auto(self, sim, x):
@@ -574,7 +595,7 @@ class Motor:
 
     def _pts_ok(self, sim, tf, pts):
         """True si el panel confirma una señal con esos puntos y le sirve al aviso o al automatico de esa moneda."""
-        if self.aj.get('escaner', True) and tf in self.aj.get('escaner_tfs', TFS_TACTICO) and pts in self.aj.get('escaner_pts', [2, 3]):
+        if self.aj.get('escaner', True) and tf in self.aj.get('escaner_tfs', TFS_SNIPER) and pts in self.aj.get('escaner_pts', [2, 3]):
             return True
         return (bool(self.aj.get('auto')) and sim in self.aj.get('auto_monedas', []) and tf in self.aj.get('auto_tfs', [])
                 and pts in self.aj.get('auto_pts', [3]))
@@ -586,8 +607,8 @@ class Motor:
         con.evaluar(ESCANER_JS.read_text(encoding='utf-8'))          # se carga una sola vez (si ya esta, no hace nada)
         r = json.loads(con.evaluar("__ezEsc.escanear(%s, %s, %d).then(r => JSON.stringify(r))" % (
             json.dumps(simbolo_tv), json.dumps(res), espera * 1000), espera=espera + 10))
-        if r.get('error') == 'sin_tactico':
-            raise cdp.CDPError('sin_tactico')
+        if r.get('error') == 'sin_indicador':
+            raise cdp.CDPError('sin_indicador')
         return r
 
     def _escanear_lote(self, con, pares, res, espera=40, velas=300):
@@ -596,8 +617,8 @@ class Motor:
         lista = json.dumps([tv for _, tv in pares])
         rr = json.loads(con.evaluar("Promise.all(%s.map(s => __ezEsc.escanear(s, %s, %d, %d))).then(r => JSON.stringify(r))" % (
             lista, json.dumps(res), espera * 1000, int(velas)), espera=espera + 15))
-        if any(r.get('error') == 'sin_tactico' for r in rr):
-            raise cdp.CDPError('sin_tactico')
+        if any(r.get('error') == 'sin_indicador' for r in rr):
+            raise cdp.CDPError('sin_indicador')
         return {sim: r for (sim, _), r in zip(pares, rr)}
 
     def _cuidar_memoria_tv(self, con):
@@ -608,7 +629,7 @@ class Motor:
             con.evaluar(ESCANER_JS.read_text(encoding='utf-8'))
             quitadas, mb = json.loads(con.evaluar("__ezEsc.mantener().then(r => JSON.stringify(r))", espera=20))
         except Exception:
-            return False                                         # sin TV o sin TACTICO: lo trata el bucle como siempre
+            return False                                         # sin TV o sin EZ SNIPER: lo trata el bucle como siempre
         if quitadas > 2000:
             anotar('escaner', dict(memoria_tv=dict(lineas_quitadas=quitadas, heap_mb=mb)))
         if mb < ESC_HEAP_MAX_MB:
@@ -627,7 +648,7 @@ class Motor:
 
     @staticmethod
     def _senal_del_panel(r):
-        """(lado, pts) de la señal que muestra el panel del TACTICO en esa temporalidad, o None si esta ESPERANDO."""
+        """(lado, pts) de la señal que muestra el panel del EZ SNIPER en esa temporalidad, o None si esta ESPERANDO."""
         try:
             p = cdp.parsear_plan(cdp.datos_de_escaner(r))
             return ('LONG' if p['largo'] else 'SHORT'), (p['pts'] or 0)
@@ -701,7 +722,7 @@ class Motor:
                                 anotar('escaner', dict(descartada_vieja=dict(sim=sim, tf=x['tf'], lado=x['lado'], pts=x['pts'], velas=round(edad, 1),
                                                                              minutos=round(edad * TF_MIN.get(x['tf'].lower(), 0)))))
                                 continue
-                            # solo monedas donde el TACTICO ya gana: R total de ESTADISTICAS (neto) >= escaner_min_r en esa temporalidad
+                            # solo monedas donde el EZ SNIPER ya gana: R total de ESTADISTICAS (neto) >= escaner_min_r en esa temporalidad
                             if minr > 0:
                                 rt = cdp.r_total_estadisticas(cdp.datos_de_escaner(rr))
                                 if rt is None or rt < minr:
@@ -725,7 +746,7 @@ class Motor:
                     con.cerrar()
                 con = None
                 txt = str(e)
-                self.esc.update(estado='sin_tactico' if 'sin_tactico' in txt else 'sin_tv', actual='', error=txt[:160])
+                self.esc.update(estado='sin_indicador' if 'sin_indicador' in txt else 'sin_tv', actual='', error=txt[:160])
                 self.apagar.wait(8)
 
     def _senal_nueva(self, x):
@@ -787,7 +808,7 @@ class Motor:
         sistema.hablar([('en', 'Long' if x['lado'] == 'LONG' else 'Short'), ('es', resto)])
 
     def _plan_de_senal(self, sim, tf):
-        """El plan del TACTICO de esa moneda en esa temporalidad, calculado en una sesion invisible. Lanza ValueError con el motivo."""
+        """El plan del indicador de esa moneda en esa temporalidad, calculado en una sesion invisible. Lanza ValueError con el motivo."""
         tv, res = self._esc_mapa.get(sim), TF_RES.get(tf)
         if not tv or not res:
             raise ValueError('No encuentro %s en sus listas de TradingView.' % sim)
@@ -798,10 +819,10 @@ class Motor:
             finally:
                 con.cerrar()
         except cdp.CDPError as e:
-            raise ValueError('No encuentro el TACTICO en su grafico (el escaner usa sus ajustes).' if 'sin_tactico' in str(e)
+            raise ValueError('No encuentro el EZ SNIPER en su grafico (el escaner usa sus ajustes).' if 'sin_indicador' in str(e)
                              else 'TradingView no esta conectado.')
         if r.get('error') or not r.get('filas'):
-            raise ValueError('TradingView no devolvio el TACTICO de %s (%s). Pruebe de nuevo.' % (sim, r.get('error') or r.get('motivo')))
+            raise ValueError('TradingView no devolvio el EZ SNIPER de %s (%s). Pruebe de nuevo.' % (sim, r.get('error') or r.get('motivo')))
         try:
             return cdp.parsear_plan(cdp.datos_de_escaner(r))
         except ValueError as e:
@@ -853,7 +874,7 @@ class Motor:
         return ''
 
     def _auto(self, x):
-        """Entrada automatica: recalcula el plan del TACTICO en su temporalidad, revisa los topes y pulsa FUEGO."""
+        """Entrada automatica: recalcula el plan del indicador en su temporalidad, revisa los topes y pulsa FUEGO."""
         sim, tf, lado = x['sim'], x['tf'], x['lado']
         nom = '%s %s %s' % (sim.replace('USDT', ''), tf, lado)
         with self.lock:
@@ -873,7 +894,7 @@ class Motor:
             permitidos = self.aj.get('auto_pts', [3])
             if ('LONG' if plan['largo'] else 'SHORT') != lado or (plan['pts'] or 0) not in permitidos:
                 raise RuntimeError('el panel ya no muestra una señal %s' % ' o '.join('%d/3' % p for p in permitidos))
-            # acierto historico de esa moneda (lo que muestra el panel en las filas WIN): no entra donde el TACTICO no ha funcionado
+            # acierto historico de esa moneda (lo que muestra el panel en las filas WIN): no entra donde el EZ SNIPER no ha funcionado
             mw = float(self.aj.get('auto_win_min', 0))
             if mw > 0 and plan.get('pts'):
                 est = cdp.estadisticas_win(plan.get('panel')).get('%d/3' % plan['pts'])
@@ -934,7 +955,7 @@ class Motor:
                     hoy=len(d.get('entradas', [])) if d else 0)
 
     def apuntar_senal(self, sim, tf):
-        """Calcula el TACTICO de esa moneda en esa temporalidad (sin tocar el grafico) y abre Confirmar entrada."""
+        """Calcula el EZ SNIPER de esa moneda en esa temporalidad (sin tocar el grafico) y abre Confirmar entrada."""
         try:
             plan = self._plan_de_senal(sim, tf)
         except ValueError as e:
@@ -1017,7 +1038,7 @@ class Motor:
             else:
                 txt = 'No pude consultar el precio y las reglas de %s en Bitunix: %s' % (d['sim'], txt)
             return dict(ok=False, motivo=txt)
-        # Apalancamiento que Bitunix acepta para esta moneda: si el TACTICO pide mas (o menos), se ajusta solo.
+        # Apalancamiento que Bitunix acepta para esta moneda: si el EZ SNIPER pide mas (o menos), se ajusta solo.
         # Con menos apalancamiento se sube el margen en la misma proporcion: asi la posicion (y el riesgo) queda igual que en el plan.
         mx, mn = int(d['par'].get('maxLeverage') or 0), int(d['par'].get('minLeverage') or 1)
         nuevo = min(d['apal'], mx) if mx else d['apal']
@@ -1073,7 +1094,7 @@ class Motor:
         if any(p.get('symbol') == d['sim'] for p in self.posiciones):
             av.append('Ya tiene una posicion abierta en %s.' % d['sim'])
         if d.get('apal_original'):
-            av.append('Bitunix acepta %sx en %s: uso %dx en vez de %dx del TACTICO. Subi el margen en la misma proporcion para que la posicion '
+            av.append('Bitunix acepta %sx en %s: uso %dx en vez de %dx del EZ SNIPER. Subi el margen en la misma proporcion para que la posicion '
                       'y el riesgo queden igual que en el plan.' % ('hasta %s' % par.get('maxLeverage') if d['apal_original'] > d['apal'] else 'desde %s' % par.get('minLeverage'),
                                                                  d['sim'], d['apal'], d['apal_original']))
         if abs(d['margen'] - d['total_alerta']) > 0.005:
@@ -1085,14 +1106,14 @@ class Motor:
         if rp:
             rp_esc = rp * (d['margen'] / d['total_alerta'] if d['total_alerta'] else 1)
             if rp_esc > 0 and abs(riesgo - rp_esc) / rp_esc > self.aj['aviso_riesgo_pct'] / 100.0:
-                av.append('Mi calculo de riesgo ($%.2f) difiere del panel del TACTICO ($%.2f). Revise el SL y las cantidades.' % (riesgo, rp_esc))
+                av.append('Mi calculo de riesgo ($%.2f) difiere del panel del EZ SNIPER ($%.2f). Revise el SL y las cantidades.' % (riesgo, rp_esc))
         cp = d.get('capital_panel')
         if cp and self.disponible and cp > self.aj['aviso_capital_veces'] * self.disponible:
             av.append('El capital del cuadro ($%s) es mas de %s veces su saldo disponible ($%.2f).' % (fmt(cp, 2), fmt(self.aj['aviso_capital_veces'], 1), self.disponible))
         if e1 and abs(ult - e1) / e1 * 100 > self.aj['aviso_precio_pct']:
             av.append('El precio de mercado (%s) esta a %.1f %% de E1 (%s).' % (fmt(ult, qp), abs(ult - e1) / e1 * 100, fmt(e1, qp)))
         if self.aj['manejo'] == 'A' and not (d.get('tp1') and d.get('tp2')):
-            av.append('Manejo TACTICO, pero el panel no trae TP1/TP2 en esta señal: se opera sin esos niveles.')
+            av.append('Manejo EZ SNIPER, pero el panel no trae TP1/TP2 en esta señal: se opera sin esos niveles.')
         return dict(filas=filas, margen=margen, avg=avg, riesgo=riesgo, qp=qp, bp=bp, err=err, av=av, rp=rp)
 
     def vista_plan(self, pid):
@@ -1823,13 +1844,13 @@ class Motor:
                     return dict(ok=False, motivo='Elija al menos una: 2/3 o 3/3.')
                 aj['escaner_pts'] = lst
             if 'escaner_tfs' in nuevo:
-                aj['escaner_tfs'] = [x for x in TFS_TACTICO if x in (nuevo['escaner_tfs'] or [])]
+                aj['escaner_tfs'] = [x for x in TFS_SNIPER if x in (nuevo['escaner_tfs'] or [])]
             if 'auto' in nuevo:
                 aj['auto'] = bool(nuevo['auto'])
             if 'auto_monedas' in nuevo:
                 aj['auto_monedas'] = sorted(set(x for x in (nuevo['auto_monedas'] or []) if x in self.cfg['simbolos_permitidos']))
             if 'auto_tfs' in nuevo:
-                aj['auto_tfs'] = [x for x in TFS_TACTICO if x in (nuevo['auto_tfs'] or [])]
+                aj['auto_tfs'] = [x for x in TFS_SNIPER if x in (nuevo['auto_tfs'] or [])]
             if 'auto_pts' in nuevo:
                 lst = [p for p in (2, 3) if p in [int(float(x)) for x in (nuevo['auto_pts'] or [])]]
                 if not lst:

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Abre TradingView Desktop (Linux o Mac) con el puerto de depuracion 9222 para que el Sniper pueda leer el TACTICO.
+# Abre TradingView Desktop (Linux o Mac) con el puerto de depuracion 9222 para que el Sniper pueda leer el EZ SNIPER.
 # Si TradingView ya esta abierto sin el puerto, cierralo primero (o pulsa Conectar en el Sniper, que lo reinicia).
 # Si no lo encuentra, di donde esta:   TV_RUTA=/ruta/a/tradingview ./tradingview_sniper.sh
 #                                 o:   pon "tv_ruta" en config.json

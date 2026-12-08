@@ -1,11 +1,19 @@
 // App del telefono: "Centro de mando" del Sniper (estilo premium, neon sobre negro).
 // Usa el mismo estado que la ventana de la PC (SniperEstado) y las mismas hojas (Confirmar, Resultado, Ajustes...).
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'acciones.dart';
 import 'estado.dart';
+import 'tema.dart' show ArrastrarVentana;
+
+part 'diseno_pc.dart';
+part 'compacta.dart';
+part 'radar.dart';
 
 /// Paleta neon de la app.
 class N {
@@ -25,7 +33,7 @@ class N {
 List<FontVariation> _w(FontWeight p) => [FontVariation('wght', p.value.toDouble())];
 
 TextStyle orb(double size, {Color color = N.texto, FontWeight peso = FontWeight.w700, double esp = 1.6, List<Shadow>? sombra}) =>
-    TextStyle(fontFamily: 'Orbitron', fontSize: size, color: color, fontWeight: peso, letterSpacing: esp, fontVariations: _w(peso), shadows: sombra);
+    TextStyle(fontFamily: 'Orbitron', fontFamilyFallback: const ['Segoe UI', 'Segoe UI Symbol'], fontSize: size, color: color, fontWeight: peso, letterSpacing: esp, fontVariations: _w(peso), shadows: sombra);
 
 TextStyle inter(double size, {Color color = N.texto, FontWeight peso = FontWeight.w500, double alto = 1.3}) =>
     TextStyle(fontFamily: 'Inter', fontSize: size, color: color, fontWeight: peso, height: alto, fontVariations: _w(peso));
@@ -46,8 +54,8 @@ class CentroMando extends StatefulWidget {
 }
 
 class _CentroMandoState extends State<CentroMando> with TickerProviderStateMixin {
-  late final _fondo = AnimationController(vsync: this, duration: const Duration(seconds: 14))..repeat();
-  late final _mira = AnimationController(vsync: this, duration: const Duration(milliseconds: 2600))..repeat();
+  late final _fondo = AnimationController(vsync: this, duration: const Duration(seconds: 14));
+  late final _mira = AnimationController(vsync: this, duration: const Duration(milliseconds: 3200));
   late final _pulso = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..repeat(reverse: true);
   int _tab = 0;
 
@@ -71,14 +79,20 @@ class _CentroMandoState extends State<CentroMando> with TickerProviderStateMixin
     final e = s.e;
     final sen = ((e?['escaner'] as Map?)?['senales'] as List?) ?? const [];
     final pos = (e?['posiciones'] as List?) ?? const [];
-    // la mira gira mas rapido mientras lee el grafico
-    _mira.duration = Duration(milliseconds: s.apuntando ? 700 : 2600);
-    if (!_mira.isAnimating) _mira.repeat();
+    // la mira sigue al grafico abierto en la PC: gira mientras espera la señal (o mientras lee, mas rapido)
+    _mira.duration = Duration(milliseconds: s.apuntando ? 700 : 3200);
+    if (_debeGirar(s)) {
+      if (!_mira.isAnimating) _mira.repeat();
+      if (!_fondo.isAnimating) _fondo.repeat(); // el fondo va con la mira
+    } else {
+      if (_mira.isAnimating) _mira.stop();
+      if (_fondo.isAnimating) _fondo.stop();
+    }
     return Scaffold(
       backgroundColor: N.fondo,
       extendBody: true,
       body: Stack(children: [
-        Positioned.fill(child: _Fondo(_fondo, real: s.real)),
+        Positioned.fill(child: _Fondo(_fondo, real: s.real, baja: _vaAbajo(s))),
         SafeArea(
           bottom: false,
           child: Column(children: [
@@ -101,19 +115,19 @@ class _CentroMandoState extends State<CentroMando> with TickerProviderStateMixin
 
 // ---------------------------------------------------------------- fondo animado
 class _Fondo extends StatelessWidget {
-  const _Fondo(this.a, {required this.real});
+  const _Fondo(this.a, {required this.real, this.baja = false});
   final Animation<double> a;
-  final bool real;
+  final bool real, baja;
   @override
   Widget build(BuildContext context) => RepaintBoundary(
-        child: AnimatedBuilder(animation: a, builder: (_, __) => CustomPaint(painter: _PintaFondo(a.value, real))),
+        child: AnimatedBuilder(animation: a, builder: (_, __) => CustomPaint(painter: _PintaFondo(a.value, real, baja))),
       );
 }
 
 class _PintaFondo extends CustomPainter {
-  _PintaFondo(this.t, this.real);
+  _PintaFondo(this.t, this.real, this.baja);
   final double t;
-  final bool real;
+  final bool real, baja;
 
   @override
   void paint(Canvas c, Size z) {
@@ -133,9 +147,10 @@ class _PintaFondo extends CustomPainter {
         Paint()
           ..shader = RadialGradient(colors: [N.cian.withValues(alpha: 0.07), N.cian.withValues(alpha: 0.0)])
               .createShader(Rect.fromCircle(center: Offset(z.width * 1.1, z.height * 0.75), radius: z.width * 0.8)));
-    // rejilla tactica en perspectiva suave
+    // rejilla en perspectiva suave
+    final linea = baja ? const Color(0xFFFF9C9C) : N.verde; // rojo muy claro si el grafico abierto va para abajo
     final g = Paint()
-      ..color = N.verde.withValues(alpha: 0.045)
+      ..color = linea.withValues(alpha: baja ? 0.09 : 0.045)
       ..strokeWidth = 1;
     const paso = 34.0;
     final dy = (t * paso * 4) % paso;
@@ -153,12 +168,12 @@ class _PintaFondo extends CustomPainter {
           ..shader = LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [N.verde.withValues(alpha: 0), N.verde.withValues(alpha: 0.05)],
+            colors: [linea.withValues(alpha: 0), linea.withValues(alpha: baja ? 0.09 : 0.05)],
           ).createShader(Rect.fromLTWH(0, yb - 60, z.width, 60)));
   }
 
   @override
-  bool shouldRepaint(_PintaFondo o) => o.t != t || o.real != real;
+  bool shouldRepaint(_PintaFondo o) => o.t != t || o.real != real || o.baja != baja;
 }
 
 // ---------------------------------------------------------------- piezas comunes
@@ -347,7 +362,7 @@ class _Comando extends StatelessWidget {
     return ListView(padding: const EdgeInsets.fromLTRB(16, 6, 16, 120), children: [
       if (!s.conectado) _SinConexion(s) else _Saldo(s),
       const SizedBox(height: 18),
-      Center(child: _Mira(s, mira, sen)),
+      _flancos(RadarTv.de(s), _Mira(s, mira, sen), 13),
       const SizedBox(height: 16),
       if (e != null) _Sensores(s, pulso),
       if (e != null) ...[
@@ -462,7 +477,7 @@ class _Saldo extends StatelessWidget {
 class _Mira extends StatefulWidget {
   const _Mira(this.s, this.a, this.sen);
   final SniperEstado s;
-  final Animation<double> a;
+  final ValueListenable<double> a;
   final List sen;
   @override
   State<_Mira> createState() => _MiraState();
@@ -476,6 +491,11 @@ class _MiraState extends State<_Mira> {
     final s = widget.s;
     final activo = s.conectado && !s.apuntando;
     const lado = 236.0;
+    final g = RadarTv.de(s);
+    final c = s.conectado ? (g?.color ?? N.verde) : N.tenue;
+    final fondoC = s.conectado ? (g?.senal == true ? c : N.verde2) : N.tenue;
+    final vivo = _debeGirar(s);
+    final rotulo = s.apuntando ? 'LEYENDO' : (g?.senal == true ? '${g!.lado} ${g.n}/3' : 'APUNTAR');
     return GestureDetector(
       onTapDown: (_) => setState(() => _abajo = true),
       onTapCancel: () => setState(() => _abajo = false),
@@ -498,7 +518,7 @@ class _MiraState extends State<_Mira> {
                 animation: widget.a,
                 builder: (_, __) => CustomPaint(
                   size: const Size(lado, lado),
-                  painter: _PintaMira(widget.a.value, s.conectado ? N.verde : N.tenue, widget.sen),
+                  painter: _PintaMira(widget.a.value, c, widget.sen, vivo: vivo, g: g),
                 ),
               ),
             ),
@@ -508,17 +528,17 @@ class _MiraState extends State<_Mira> {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: RadialGradient(colors: [
-                  (s.conectado ? N.verde2 : N.tenue).withValues(alpha: 0.55),
+                  fondoC.withValues(alpha: 0.55),
                   const Color(0xFF04140B),
                 ]),
-                border: Border.all(color: (s.conectado ? N.verde : N.tenue).withValues(alpha: 0.9), width: 1.6),
-                boxShadow: [BoxShadow(color: (s.conectado ? N.verde : N.tenue).withValues(alpha: 0.45), blurRadius: 30)],
+                border: Border.all(color: c.withValues(alpha: 0.9), width: 1.6),
+                boxShadow: [BoxShadow(color: c.withValues(alpha: 0.45), blurRadius: 30)],
               ),
               alignment: Alignment.center,
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Icon(s.apuntando ? Icons.hourglass_top_rounded : Icons.my_location_rounded, color: N.texto, size: 22),
                 const SizedBox(height: 5),
-                Text(s.apuntando ? 'LEYENDO' : 'APUNTAR', style: orb(14.5, peso: FontWeight.w900, esp: 2.2, sombra: brillo(N.verde))),
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: FittedBox(fit: BoxFit.scaleDown, child: Text(rotulo, style: orb(14.5, peso: FontWeight.w900, esp: 2.2, sombra: brillo(c))))),
               ]),
             ),
           ]),
@@ -529,7 +549,9 @@ class _MiraState extends State<_Mira> {
 }
 
 class _PintaMira extends CustomPainter {
-  _PintaMira(this.t, this.c, this.sen);
+  _PintaMira(this.t, this.c, this.sen, {this.vivo = true, this.g});
+  final bool vivo;
+  final RadarTv? g;
   final double t;
   final Color c;
   final List sen;
@@ -544,7 +566,7 @@ class _PintaMira extends CustomPainter {
       ..color = c.withValues(alpha: 0.28);
     // barrido del radar
     final ang = t * 2 * math.pi;
-    k.drawCircle(
+    if (vivo) k.drawCircle(
         o,
         r,
         Paint()
@@ -575,14 +597,16 @@ class _PintaMira extends CustomPainter {
       k.drawLine(o + d * (r * 0.5), o + d * (r * 0.97), cruz);
     }
     // arco que gira en sentido contrario
-    k.drawArc(Rect.fromCircle(center: o, radius: r * 0.88), -ang * 0.6, math.pi / 3, false,
+    if (vivo) k.drawArc(Rect.fromCircle(center: o, radius: r * 0.88), -ang * 0.6, math.pi / 3, false,
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.4
           ..strokeCap = StrokeCap.round
           ..color = N.cian.withValues(alpha: 0.7));
     // señales como puntos en el radar (angulo fijo por moneda, mas al centro = mas reciente)
-    for (final x0 in sen) {
+    // con el grafico a la vista la mira habla solo de el: T D W en vez de los puntos del escaner
+    if (g != null) _marcasTdw(k, o, r, g!, z.width > 80);
+    for (final x0 in g == null ? sen : const []) {
       final x = x0 as Map;
       final h = '${x['sim']}${x['tf']}'.codeUnits.fold<int>(7, (a, b) => (a * 31 + b) & 0x7fffffff);
       final a = (h % 360) * math.pi / 180;
@@ -592,7 +616,7 @@ class _PintaMira extends CustomPainter {
       final col = x['lado'] == 'LONG' ? N.verde : N.rojo;
       // se enciende cuando el barrido pasa encima
       final dif = ((ang - a) % (2 * math.pi)) / (2 * math.pi);
-      final luz = (1 - dif).clamp(0.25, 1.0);
+      final luz = vivo ? (1 - dif).clamp(0.25, 1.0) : 1.0;
       k.drawCircle(p, 9, Paint()..color = col.withValues(alpha: 0.18 * luz));
       k.drawCircle(p, 4, Paint()..color = col.withValues(alpha: luz));
     }
@@ -604,7 +628,8 @@ class _PintaMira extends CustomPainter {
 
 // ---------------------------------------------------------------- sensores (TV, Bitunix, escaner)
 class _Sensores extends StatelessWidget {
-  const _Sensores(this.s, this.pulso);
+  const _Sensores(this.s, this.pulso, {this.rotuloTv = 'GRAFICO TV'});
+  final String rotuloTv; // la PC usa el corto
   final SniperEstado s;
   final Animation<double> pulso;
 
@@ -620,7 +645,7 @@ class _Sensores extends StatelessWidget {
               _Punto(pulso, c, tam: 5),
             ]),
             const SizedBox(height: 6),
-            Text(v, maxLines: 1, overflow: TextOverflow.ellipsis, style: inter(11.5, color: N.texto, peso: FontWeight.w600)),
+            FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(v, maxLines: 1, style: inter(11.5, color: N.texto, peso: FontWeight.w600))),
           ]),
         ),
       );
@@ -637,7 +662,7 @@ class _Sensores extends StatelessWidget {
     final flash = tv['flash'] as String?;
     return Column(children: [
       Row(children: [
-        _uno(Icons.candlestick_chart_rounded, 'GRAFICO TV', tvOk ? 'Conectado' : '${tv['estado'] ?? 'sin conectar'}', tvOk ? N.verde : N.ambar),
+        _uno(Icons.candlestick_chart_rounded, rotuloTv, tvOk ? 'Conectado' : '${tv['estado'] ?? 'sin conectar'}', tvOk ? N.verde : N.ambar),
         const SizedBox(width: 8),
         _uno(Icons.account_balance_rounded, 'BITUNIX', bOk ? 'En linea' : (b['estado'] == 'ip' ? 'IP no permitida' : 'Sin conexion'), bOk ? N.verde : N.rojo),
         const SizedBox(width: 8),

@@ -138,7 +138,7 @@ class PanelPrincipal extends StatelessWidget {
       if (est == 'sin_conectar') ...[const SizedBox(width: 8), Enlace('Conectar', size: 10.5, onTap: () => s.post('/tv', {'accion': 'conectar'}))],
     ]));
     final flash = tv['flash'] as String?;
-    final tac = tv['tactico'] as String? ?? '';
+    final tac = tv['indicador'] as String? ?? '';
     if (flash != null || tac.isNotEmpty) {
       lineas.add(Text(flash ?? tac, style: st(10.5, color: flash != null ? C.ambar : C.tenue)));
     }
@@ -155,8 +155,8 @@ class PanelPrincipal extends StatelessWidget {
     Color col = C.tenue;
     if (x['activo'] != true) {
       txt = 'Escaner apagado';
-    } else if (x['estado'] == 'sin_tactico') {
-      txt = 'Escaner: falta el TACTICO en su grafico';
+    } else if (x['estado'] == 'sin_indicador') {
+      txt = 'Escaner: falta el EZ SNIPER en su grafico';
       col = C.ambar;
     } else if (x['estado'] != 'escaneando') {
       txt = 'Escaner: esperando TradingView...';

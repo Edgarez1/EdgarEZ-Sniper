@@ -1,20 +1,20 @@
-// Escaner del Sniper: calcula el EZ TACTICO de cualquier moneda en una sesion de grafico INVISIBLE dentro de TradingView
+// Escaner del Sniper: calcula el EZ SNIPER de cualquier moneda en una sesion de grafico INVISIBLE dentro de TradingView
 // (la misma conexion que usa la app), lee sus tablas y borra la sesion. No toca el grafico ni el diseño del usuario.
-// Usa exactamente los ajustes del TACTICO que estan en el grafico abierto.
+// Usa exactamente los ajustes del EZ SNIPER que estan en el grafico abierto.
 (() => {
-  if (window.__ezEsc && window.__ezEsc.version === 6) return 'ya';
-  const E = { version: 6, n: 0, activas: 0, logs: new Set(), capT: 0 };
+  if (window.__ezEsc && window.__ezEsc.version === 8) return 'ya';
+  const E = { version: 8, n: 0, activas: 0, logs: new Set(), capT: 0 };
 
-  function tactico() {
+  function indicador() {
     const m = window.TradingViewApi._activeChartWidgetWV.value()._chartWidget.model().model();
-    return m.dataSources().find(x => x.metaInfo && x.metaInfo() && x.metaInfo().shortDescription === 'EZ TACTICO');
+    return m.dataSources().find(x => x.metaInfo && x.metaInfo() && /^EZ (SNIPER|T.CTICO)$/.test(x.metaInfo().shortDescription));
   }
 
   // simbolo: "BINANCE:SOLUSDT.P"; res: "5", "60", "D"...; espera: ms maximos; velas: cuantas velas carga (300 = rapido;
   // muchas mas para que la tabla ESTADISTICAS cuente el mismo historial que el grafico)
   E.escanear = (simbolo, res, espera, velas) => new Promise((ok) => {
-    const t = tactico();
-    if (!t) return ok({ error: 'sin_tactico' });
+    const t = indicador();
+    if (!t) return ok({ error: 'sin_indicador' });
     const api = window.TradingViewApi._chartApiInstance;
     const S = 'cs_ezesc' + (++E.n) + Math.random().toString(36).slice(2, 7);
     const celdas = new Map();

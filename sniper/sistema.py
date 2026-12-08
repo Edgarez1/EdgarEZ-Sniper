@@ -3,7 +3,7 @@
 #   un_solo(nombre)        -> candado de "un solo vigilante" (mutex en Windows, flock en Linux)
 #   tv_corriendo()         -> True si TradingView Desktop esta abierto
 #   ruta_tv(extra)         -> ruta del programa de TradingView Desktop (o None)
-#   abrir_tv(exe, puerto)  -> lo abre con el puerto de depuracion (el Sniper lo usa para leer el TACTICO)
+#   abrir_tv(exe, puerto)  -> lo abre con el puerto de depuracion (el Sniper lo usa para leer el EZ SNIPER)
 #   cerrar_tv()            -> cierre normal (guarda los graficos)
 #   abrir_archivo(ruta)    -> lo abre con el programa del sistema
 #   hotkey_soportado()     -> el atajo global (F8) solo existe en Windows

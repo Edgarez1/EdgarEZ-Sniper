@@ -74,4 +74,4 @@ fi
 command -v spd-say >/dev/null || command -v espeak-ng >/dev/null || aviso "Sin voz: para que lea las señales en voz alta instale  sudo apt install speech-dispatcher"
 
 echo
-ok "Listo. Abra 'TradingView para el Sniper', cargue su grafico con el EZ TACTICO y luego abra 'EdgarEZ Sniper'."
+ok "Listo. Abra 'TradingView para el Sniper', cargue su grafico con el EZ SNIPER y luego abra 'EdgarEZ Sniper'."

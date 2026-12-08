@@ -54,6 +54,6 @@ xattr -dr com.apple.quarantine "$DESTINO" 2>/dev/null || true
 
 echo
 echo "Listo. Instalado en: $DESTINO"
-echo "1) Abra 'TradingView para el Sniper' (en esa carpeta) y cargue su grafico con el EZ TACTICO."
+echo "1) Abra 'TradingView para el Sniper' (en esa carpeta) y cargue su grafico con el EZ SNIPER."
 echo "2) Abra Sniper.app (en esa carpeta, o busquelo con Spotlight: Cmd+Espacio, 'Sniper')."
 open "$DESTINO"

@@ -3,7 +3,7 @@ EdgarEZ Sniper - como empezar (Windows)
 QUE NECESITA
 - Windows 10 u 11 (64 bits).
 - TradingView Desktop (Microsoft Store) con su sesion iniciada.
-- El indicador EZ TACTICO en su grafico (el Sniper lee su panel y su tabla; sin el no hay señales).
+- El indicador EZ SNIPER en su grafico (el Sniper lee su panel y su tabla; sin el no hay señales).
 - Una cuenta de Bitunix (futuros) y una clave de API con permiso SOLO de trading (sin retiros).
 - El programa ya trae su propio Python: no hay que instalar nada mas.
 
@@ -15,13 +15,19 @@ INSTALAR
 PRIMER USO
 1) Abra "TradingView para el Sniper" (abre TradingView con el puerto 9222 que usa el Sniper).
    Si TradingView ya estaba abierto, cierrelo antes o pulse "Conectar" en el Sniper.
-2) Cargue su grafico con el EZ TACTICO.
-3) Abra "EdgarEZ Sniper". En Ajustes (el engranaje):
+2) Cargue su grafico con el EZ SNIPER.
+3) Abra "EdgarEZ Sniper". En Ajustes (el boton de controles, arriba):
    - pegue su API Key y Secret Key de Bitunix y pulse "Guardar (cifradas)": quedan cifradas con Windows en este equipo;
    - marque que su clave tiene SOLO permiso de trading;
    - pulse "Probar conexion". Si dice "IP no permitida", agregue en Bitunix la IP que le muestra.
 4) El programa SIEMPRE arranca en modo PRUEBA (simula, no envia nada). Practique con "Apuntar" y FUEGO.
    El modo REAL y el modo automatico se encienden a mano en Ajustes.
+
+EL RADAR
+- Sigue al grafico que tiene abierto en TradingView: muestra moneda, temporalidad y cuantas confirmaciones lleva (T, D, W).
+- Gira, con la cuadricula del fondo, mientras espera la señal; se detiene si no hay confirmaciones o cuando la señal ya salio.
+- La cuadricula se pone roja si el grafico va para abajo y verde si va para arriba.
+- Si su equipo va sobrado, en Ajustes > Pantalla puede dejar "Radar siempre girando" (gasta mas procesador).
 
 APP DEL TELEFONO (ANDROID, OPCIONAL)
 El telefono es un control remoto: el Sniper sigue trabajando en la PC (claves, TradingView y vigilancia),

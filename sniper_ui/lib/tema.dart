@@ -6,20 +6,20 @@ import 'package:flutter/services.dart';
 import 'plataforma.dart';
 
 class C {
-  static const fondo = Color(0xFF040705);
-  static const panel = Color(0xFF0A0F0B);
-  static const tarjeta = Color(0xFF0F1610);
-  static const tarjeta2 = Color(0xFF16221A);
-  static const borde = Color(0xFF1F3827);
-  static const texto = Color(0xFFE4E9EC);
-  static const suave = Color(0xFF9BA8A1);
-  static const tenue = Color(0xFF5F7066);
-  static const verde = Color(0xFF1DB93A);
-  static const verdeTxt = Color(0xFF3DFF5A);
-  static const rojo = Color(0xFFF85149);
-  static const azul = Color(0xFF39FF5A);
-  static const azulBtn = Color(0xFF12992B);
-  static const ambar = Color(0xFFE3B341);
+  static const fondo = Color(0xFF030806);
+  static const panel = Color(0xFF050B08);
+  static const tarjeta = Color(0xFF0A140F);
+  static const tarjeta2 = Color(0xFF12221A);
+  static const borde = Color(0xFF16432C);
+  static const texto = Color(0xFFEFFFF6);
+  static const suave = Color(0xFFA3BCAE);
+  static const tenue = Color(0xFF5E766A);
+  static const verde = Color(0xFF00A85E);
+  static const verdeTxt = Color(0xFF2CFF8F);
+  static const rojo = Color(0xFFFF3D6E);
+  static const azul = Color(0xFF29E0FF);
+  static const azulBtn = Color(0xFF0B7C58);
+  static const ambar = Color(0xFFFFC24B);
 }
 
 Color tono(String? t) {
@@ -43,15 +43,27 @@ Color colorHex(String? h, Color defecto) {
   return v == null ? defecto : Color(0xFF000000 | v);
 }
 
-const fuente = 'Segoe UI';
+const fuente = 'Inter';
+const _respaldo = ['Segoe UI', 'Segoe UI Symbol'];
 
-TextStyle st(double size, {Color color = C.texto, FontWeight peso = FontWeight.w400, double? alto, double espaciado = 0}) =>
-    TextStyle(fontFamily: fuente, fontSize: size, color: color, fontWeight: peso, height: alto, letterSpacing: espaciado,
-        fontFeatures: const [FontFeature.tabularFigures()]);
+List<FontVariation> _peso(FontWeight p) => [FontVariation('wght', p.value.toDouble())];
 
-/// Cuadro con esquinas redondeadas.
+TextStyle st(double size, {Color color = C.texto, FontWeight peso = FontWeight.w500, double? alto, double espaciado = 0}) => TextStyle(
+    fontFamily: fuente, fontFamilyFallback: _respaldo, fontSize: size, color: color, fontWeight: peso, fontVariations: _peso(peso), height: alto,
+    letterSpacing: espaciado, fontFeatures: const [FontFeature.tabularFigures()]);
+
+/// Letra de titulos (la misma de la app del telefono).
+TextStyle tit(double size, {Color color = C.texto, FontWeight peso = FontWeight.w800, double espaciado = 1.4}) => TextStyle(
+    fontFamily: 'Orbitron', fontFamilyFallback: _respaldo, fontSize: size, color: color, fontWeight: peso, fontVariations: _peso(peso),
+    letterSpacing: espaciado);
+
+/// Letra de numeros.
+TextStyle num_(double size, {Color color = C.texto, FontWeight peso = FontWeight.w700}) => TextStyle(
+    fontFamily: 'JetBrainsMono', fontFamilyFallback: _respaldo, fontSize: size, color: color, fontWeight: peso, fontVariations: _peso(peso));
+
+/// Cuadro con esquinas redondeadas y un brillo verde arriba.
 class Tarjeta extends StatelessWidget {
-  const Tarjeta({super.key, required this.child, this.padding = const EdgeInsets.all(12), this.borde = C.borde, this.color = C.tarjeta, this.radio = 14});
+  const Tarjeta({super.key, required this.child, this.padding = const EdgeInsets.all(12), this.borde = C.borde, this.color = C.tarjeta, this.radio = 16});
   final Widget child;
   final EdgeInsets padding;
   final Color borde;
@@ -61,7 +73,12 @@ class Tarjeta extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         padding: padding,
-        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(radio), border: Border.all(color: borde)),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+              begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color.alphaBlend(C.verdeTxt.withValues(alpha: 0.07), color), color]),
+          borderRadius: BorderRadius.circular(radio),
+          border: Border.all(color: borde),
+        ),
         child: child,
       );
 }
@@ -76,8 +93,9 @@ class Chip2 extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-        decoration: BoxDecoration(color: color.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(7)),
-        child: Text(texto, style: st(size, color: color, peso: FontWeight.w700, espaciado: 0.3)),
+        decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(7), border: Border.all(color: color.withValues(alpha: 0.65))),
+        child: Text(texto, style: tit(size - 1.5, color: color, peso: FontWeight.w700, espaciado: 0.8)),
       );
 }
 
@@ -94,7 +112,7 @@ class Insignia extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
           color: c.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(7), border: Border.all(color: c.withValues(alpha: 0.85))),
-      child: Text(real ? 'REAL' : 'PRUEBA', style: st(10.5, color: c, peso: FontWeight.w800, espaciado: 0.8)),
+      child: Text(real ? 'REAL' : 'PRUEBA', style: tit(9.5, color: c, espaciado: 1)),
     );
   }
 }
@@ -145,6 +163,9 @@ class _BotonState extends State<Boton> {
     final activo = widget.onTap != null && !widget.cargando;
     final base = activo ? widget.color : Color.alphaBlend(C.fondo.withValues(alpha: 0.55), widget.color);
     final claro = Color.lerp(base, Colors.white, _sobre && activo ? 0.10 : 0.0)!;
+    final neon = widget.brillo && widget.color == C.verde;
+    final grande = widget.alto >= 40;
+    final tinta = neon && activo ? const Color(0xFF02140A) : widget.colorTexto;
     return MouseRegion(
       cursor: activo ? SystemMouseCursors.click : SystemMouseCursors.basic,
       onEnter: (_) => setState(() => _sobre = true),
@@ -164,23 +185,34 @@ class _BotonState extends State<Boton> {
             padding: EdgeInsets.symmetric(horizontal: widget.relleno),
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(widget.alto >= 44 ? 14 : 10),
-              gradient: widget.brillo
-                  ? LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color.lerp(claro, Colors.white, 0.10)!, claro])
-                  : null,
+              borderRadius: BorderRadius.circular(widget.alto >= 44 ? 16 : 11),
+              gradient: neon && activo
+                  ? const LinearGradient(colors: [C.verde, C.verdeTxt])
+                  : widget.brillo
+                      ? LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color.lerp(claro, Colors.white, 0.10)!, claro])
+                      : null,
               color: widget.brillo ? null : claro,
+              border: widget.color == C.tarjeta2 ? Border.all(color: C.borde) : null,
               boxShadow: widget.brillo && activo
                   ? [BoxShadow(color: widget.color.withValues(alpha: _sobre ? 0.45 : 0.28), blurRadius: _sobre ? 22 : 14, offset: const Offset(0, 4))]
                   : null,
             ),
             child: widget.cargando
                 ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: widget.colorTexto))
+                : grande
+                    ? FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          if (widget.icono != null) ...[Icon(widget.icono, size: widget.size + 3, color: tinta), const SizedBox(width: 6)],
+                          Text(widget.texto.toUpperCase(), style: tit(widget.size - 2.5, color: activo ? tinta : tinta.withValues(alpha: 0.45))),
+                        ]),
+                      )
                 : Row(mainAxisSize: MainAxisSize.min, children: [
-                    if (widget.icono != null) ...[Icon(widget.icono, size: widget.size + 2, color: widget.colorTexto), const SizedBox(width: 6)],
+                    if (widget.icono != null) ...[Icon(widget.icono, size: widget.size + 2, color: tinta), const SizedBox(width: 6)],
                     Flexible(
-                        child: Text(widget.texto,
-                            overflow: TextOverflow.ellipsis,
-                            style: st(widget.size, color: activo ? widget.colorTexto : widget.colorTexto.withValues(alpha: 0.45), peso: widget.peso))),
+                        child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(widget.texto, style: st(widget.size, color: activo ? tinta : tinta.withValues(alpha: 0.45), peso: widget.peso)))),
                   ]),
           ),
         ),
@@ -250,7 +282,11 @@ class Interruptor extends StatelessWidget {
             width: 46,
             height: 26,
             padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(color: valor ? C.verde : const Color(0xFF2B3A31), borderRadius: BorderRadius.circular(13)),
+            decoration: BoxDecoration(
+                color: valor ? C.verde : const Color(0xFF1C2B23),
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(color: valor ? C.verdeTxt : C.borde),
+                boxShadow: valor ? [BoxShadow(color: C.verdeTxt.withValues(alpha: 0.35), blurRadius: 10)] : null),
             child: AnimatedAlign(
               duration: const Duration(milliseconds: 180),
               curve: Curves.easeOut,
@@ -295,8 +331,8 @@ class Campo extends StatelessWidget {
             filled: true,
             fillColor: C.panel,
             contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: const BorderSide(color: C.borde)),
-            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: const BorderSide(color: C.azul)),
+            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: C.borde)),
+            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: C.verdeTxt)),
           ),
         ),
       );
@@ -304,8 +340,16 @@ class Campo extends StatelessWidget {
 
 /// Titulo de seccion en mayusculas.
 Widget titulo(String t) => Padding(
-      padding: const EdgeInsets.fromLTRB(4, 16, 0, 7),
-      child: Text(t.toUpperCase(), style: st(11, color: C.suave, peso: FontWeight.w700, espaciado: 0.9)),
+      padding: const EdgeInsets.fromLTRB(2, 16, 0, 8),
+      child: Row(children: [
+        Container(
+            width: 3,
+            height: 13,
+            decoration: BoxDecoration(
+                color: C.verdeTxt, borderRadius: BorderRadius.circular(2), boxShadow: [BoxShadow(color: C.verdeTxt.withValues(alpha: 0.6), blurRadius: 8)])),
+        const SizedBox(width: 8),
+        Flexible(child: Text(t.toUpperCase(), style: tit(9.5, color: C.suave, peso: FontWeight.w700, espaciado: 1.6))),
+      ]),
     );
 
 /// Una fila etiqueta / valor con linea divisoria.
@@ -329,7 +373,7 @@ class FilaDato extends StatelessWidget {
             child: extra ??
                 Wrap(alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
                   if (nota != null && nota!.isNotEmpty) Text(nota!, style: st(10.5, color: C.tenue)),
-                  Text(valor, textAlign: TextAlign.right, style: st(13, color: colorValor, peso: FontWeight.w700)),
+                  Text(valor, textAlign: TextAlign.right, style: num_(13, color: colorValor)),
                 ]),
           ),
         ]),
@@ -339,4 +383,35 @@ class FilaDato extends StatelessWidget {
 void sonar() {
   SystemSound.play(SystemSoundType.alert);
   if (esMovil) HapticFeedback.heavyImpact(); // en el telefono ademas vibra
+}
+
+/// Fondo de las pantallas: brillo arriba y rejilla fina, como en la app del telefono.
+class FondoNeon extends CustomPainter {
+  const FondoNeon(this.real);
+  final bool real;
+
+  @override
+  void paint(Canvas c, Size z) {
+    c.drawRect(Offset.zero & z, Paint()..color = C.fondo);
+    final tono = real ? C.verdeTxt : C.azul;
+    final centro = Offset(z.width * 0.5, -z.width * 0.25);
+    c.drawCircle(
+        centro,
+        z.width * 0.95,
+        Paint()
+          ..shader = RadialGradient(colors: [tono.withValues(alpha: 0.18), tono.withValues(alpha: 0.0)])
+              .createShader(Rect.fromCircle(center: centro, radius: z.width * 0.95)));
+    final g = Paint()
+      ..color = C.verdeTxt.withValues(alpha: 0.04)
+      ..strokeWidth = 1;
+    for (var y = 0.0; y < z.height; y += 34) {
+      c.drawLine(Offset(0, y), Offset(z.width, y), g);
+    }
+    for (var x = 0.0; x < z.width; x += 34) {
+      c.drawLine(Offset(x, 0), Offset(x, z.height), g);
+    }
+  }
+
+  @override
+  bool shouldRepaint(FondoNeon o) => o.real != real;
 }

@@ -3,7 +3,7 @@ EdgarEZ Sniper - como empezar (Mac)
 QUE NECESITA
 - macOS 11 o mas nuevo (Mac con chip Apple M o con Intel).
 - TradingView Desktop para Mac (tradingview.com/desktop) con su sesion iniciada.
-- El indicador EZ TACTICO en su grafico (el Sniper lee su panel y su tabla; sin el no hay señales).
+- El indicador EZ SNIPER en su grafico (el Sniper lee su panel y su tabla; sin el no hay señales).
 - Una cuenta de Bitunix (futuros) y una clave de API con permiso SOLO de trading (sin retiros).
 - El programa ya trae su propio Python: no hay que instalar nada mas.
 
@@ -18,8 +18,8 @@ PRIMER USO
 1) Abra "TradingView para el Sniper" (en ~/Applications/EdgarEZ Sniper). Abre TradingView con el puerto 9222.
    Si TradingView ya estaba abierto, cierrelo antes (Cmd+Q) o pulse "Conectar" en el Sniper.
    Si macOS pregunta si Terminal puede abrir el programa, acepte.
-2) Cargue su grafico con el EZ TACTICO.
-3) Abra Sniper.app. En Ajustes (el engranaje):
+2) Cargue su grafico con el EZ SNIPER.
+3) Abra Sniper.app. En Ajustes (el boton de controles, arriba):
    - pegue su API Key y Secret Key de Bitunix y pulse "Guardar (cifradas)": quedan en el Llavero de su Mac.
      Si el Mac pregunta si "python3" puede usar el llavero, pulse "Permitir siempre";
    - marque que su clave tiene SOLO permiso de trading;
@@ -29,6 +29,12 @@ PRIMER USO
 - En Mac no hay atajo de teclado global: use el boton "Apuntar".
 - Si el Mac se duerme, el Sniper deja de vigilar: en Ajustes del Sistema > Pantalla/Bateria evite que se duerma
   mientras tenga operaciones abiertas.
+
+EL RADAR
+- Sigue al grafico que tiene abierto en TradingView: muestra moneda, temporalidad y cuantas confirmaciones lleva (T, D, W).
+- Gira, con la cuadricula del fondo, mientras espera la señal; se detiene si no hay confirmaciones o cuando la señal ya salio.
+- La cuadricula se pone roja si el grafico va para abajo y verde si va para arriba.
+- Si su equipo va sobrado, en Ajustes > Pantalla puede dejar "Radar siempre girando" (gasta mas procesador).
 
 APP DEL TELEFONO (ANDROID, OPCIONAL)
 Igual que en Windows (vea LEEME.txt del paquete de Windows o la pagina del proyecto):

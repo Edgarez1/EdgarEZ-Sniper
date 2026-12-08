@@ -6,8 +6,8 @@ After=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=%h/EZ_Tactica/sniper
-ExecStart=%h/EZ_Tactica/sniper/.venv/bin/python3 motor.py
+WorkingDirectory=%h/EdgarEZ-Sniper/sniper
+ExecStart=%h/EdgarEZ-Sniper/sniper/.venv/bin/python3 motor.py
 Restart=on-failure
 RestartSec=10
 

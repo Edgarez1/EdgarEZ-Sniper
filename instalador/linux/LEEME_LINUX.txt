@@ -4,7 +4,7 @@ QUE NECESITA
 - Linux de 64 bits con escritorio (Ubuntu 22.04 o mas nuevo, Debian 12, Fedora, Mint...).
 - Python 3.10 o mas (casi todas las distribuciones ya lo traen).
 - TradingView Desktop para Linux (snap, .deb o AppImage) con su sesion iniciada.
-- El indicador EZ TACTICO en su grafico (el Sniper lee su panel y su tabla; sin el no hay señales).
+- El indicador EZ SNIPER en su grafico (el Sniper lee su panel y su tabla; sin el no hay señales).
 - Una cuenta de Bitunix (futuros) y una clave de API con permiso SOLO de trading (sin retiros).
 
 INSTALAR
@@ -17,14 +17,20 @@ PRIMER USO
 1) Abra "TradingView para el Sniper" (abre TradingView con el puerto 9222 que usa el Sniper).
    Si TradingView ya estaba abierto, cierrelo antes o pulse "Conectar" en el Sniper.
    Si no encuentra TradingView: ponga su ruta en ~/.local/share/edgarez-sniper/sniper/config.json, "tv_ruta".
-2) Cargue su grafico con el EZ TACTICO.
-3) Abra "EdgarEZ Sniper". En Ajustes (el engranaje):
+2) Cargue su grafico con el EZ SNIPER.
+3) Abra "EdgarEZ Sniper". En Ajustes (el boton de controles, arriba):
    - pegue su API Key y Secret Key de Bitunix y pulse "Guardar": con el llavero del sistema quedan cifradas;
    - marque que su clave tiene SOLO permiso de trading;
    - pulse "Probar conexion". Si dice "IP no permitida", agregue en Bitunix la IP que le muestra.
 4) El programa SIEMPRE arranca en modo PRUEBA (simula, no envia nada). Practique con "Apuntar" y FUEGO.
    El modo REAL y el modo automatico se encienden a mano en Ajustes.
 - En Linux no hay atajo de teclado global: use el boton "Apuntar".
+
+EL RADAR
+- Sigue al grafico que tiene abierto en TradingView: muestra moneda, temporalidad y cuantas confirmaciones lleva (T, D, W).
+- Gira, con la cuadricula del fondo, mientras espera la señal; se detiene si no hay confirmaciones o cuando la señal ya salio.
+- La cuadricula se pone roja si el grafico va para abajo y verde si va para arriba.
+- Si su equipo va sobrado, en Ajustes > Pantalla puede dejar "Radar siempre girando" (gasta mas procesador).
 
 APP DEL TELEFONO (ANDROID, OPCIONAL)
 Tailscale en la PC y en el telefono con la misma cuenta, "Tailscale DNS" APAGADO en los dos

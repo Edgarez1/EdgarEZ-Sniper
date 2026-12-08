@@ -1,6 +1,6 @@
 # EdgarEZ Sniper
 
-Ejecutor de señales del indicador **EZ TACTICO** (TradingView) en **Bitunix** (futuros): apunta, calcula el tamaño por riesgo,
+Ejecutor de señales del indicador **EZ SNIPER** (TradingView) en **Bitunix** (futuros): apunta, calcula el tamaño por riesgo,
 entra con stop y vigila la operacion (BE, parciales, cierre). Incluye app Android de control remoto.
 
 ## Descargar
@@ -14,7 +14,7 @@ Vaya a **[Releases](../../releases)** y descargue el paquete de su sistema:
 | Linux (Ubuntu 22.04+ y similares) | `EdgarEZ_Sniper_linux_*.tar.gz` | `LEEME_LINUX.txt` dentro del paquete |
 | Telefono Android | `Sniper_Android.apk` | seccion "APP DEL TELEFONO" del LEEME |
 
-Necesita TradingView Desktop con el EZ TACTICO en el grafico y una clave de API de Bitunix **solo de trading (sin retiros)**.
+Necesita TradingView Desktop con el EZ SNIPER en el grafico y una clave de API de Bitunix **solo de trading (sin retiros)**.
 El programa **siempre arranca en modo PRUEBA**; el modo REAL se enciende a mano.
 
 ## Seguridad

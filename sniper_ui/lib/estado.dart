@@ -28,6 +28,8 @@ class SniperEstado extends ChangeNotifier {
   bool compacto = false;
   /// Tamaño de toda la pantalla: 1.0 grande, 0.85 mediana, 0.72 pequeña (se guarda en sniper/pantalla.json).
   double escala = 1.0;
+  /// La mira: false = gira solo mientras el grafico abierto espera su señal; true = gira siempre (se guarda con el tamaño).
+  bool radarFijo = false;
   bool verPos = true;
   bool apuntando = false;
   Timer? _timer;
@@ -45,17 +47,27 @@ class SniperEstado extends ChangeNotifier {
     try {
       final d = jsonDecode(_archivoPantalla.readAsStringSync()) as Map;
       escala = ((d['escala'] ?? 1.0) as num).toDouble().clamp(0.6, 1.0);
+      radarFijo = d['radar_fijo'] == true;
     } catch (_) {}
   }
 
   void ponerEscala(double v) {
     escala = v;
-    if (!motor.remoto) {
-      try {
-        _archivoPantalla.writeAsStringSync(jsonEncode({'escala': v}));
-      } catch (_) {}
-    }
+    _guardarPantalla();
     notifyListeners();
+  }
+
+  void ponerRadarFijo(bool v) {
+    radarFijo = v;
+    _guardarPantalla();
+    notifyListeners();
+  }
+
+  void _guardarPantalla() {
+    if (motor.remoto) return;
+    try {
+      _archivoPantalla.writeAsStringSync(jsonEncode({'escala': escala, 'radar_fijo': radarFijo}));
+    } catch (_) {}
   }
 
   void iniciar() {
@@ -191,7 +203,7 @@ class SniperEstado extends ChangeNotifier {
     if (r['ok'] != true) aviso('Ver en grafico', '${r['motivo'] ?? ''}');
   }
 
-  /// Apuntar a una señal del escaner: el motor calcula el TACTICO de esa moneda y temporalidad sin tocar el grafico.
+  /// Apuntar a una señal del escaner: el motor calcula el EZ SNIPER de esa moneda y temporalidad sin tocar el grafico.
   Future<void> apuntarSenal(String sim, String tf) async {
     if (apuntando) return;
     apuntando = true;
