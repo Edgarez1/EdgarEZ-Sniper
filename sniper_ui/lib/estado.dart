@@ -43,7 +43,10 @@ class SniperEstado extends ChangeNotifier {
   File get _archivoPantalla => File(Motor.ruta(motor.carpeta, 'pantalla.json'));
 
   void _cargarPantalla() {
-    if (motor.remoto) return; // en el telefono la pantalla ya ocupa todo
+    if (motor.remoto) {
+      radarFijo = true; // el telefono: el radar siempre encendido (la app casi siempre esta cerrada, no hay problema de consumo)
+      return; // y la pantalla ya ocupa todo
+    }
     try {
       final d = jsonDecode(_archivoPantalla.readAsStringSync()) as Map;
       escala = ((d['escala'] ?? 1.0) as num).toDouble().clamp(0.6, 1.0);
