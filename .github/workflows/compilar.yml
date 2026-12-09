@@ -115,5 +115,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" paquetes/* -R "$GITHUB_REPOSITORY" --title "EdgarEZ Sniper $GITHUB_REF_NAME" \
-            --notes "Paquetes de Linux y Mac. Lea el LEEME que viene dentro de cada uno antes de instalar." || \
+            --notes "Paquetes para Windows, Mac y Linux, y la app de Android. Lea el LEEME que viene dentro de cada paquete antes de instalar. El programa siempre arranca en modo PRUEBA." || \
           gh release upload "$GITHUB_REF_NAME" paquetes/* -R "$GITHUB_REPOSITORY" --clobber
