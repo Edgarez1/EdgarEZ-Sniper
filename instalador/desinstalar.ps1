@@ -22,7 +22,7 @@ Remove-Item (Join-Path ([Environment]::GetFolderPath('Desktop')) 'EdgarEZ Sniper
 Remove-Item (Join-Path ([Environment]::GetFolderPath('Programs')) 'EdgarEZ Sniper') -Recurse -Force -ErrorAction SilentlyContinue
 
 # archivos: el programa siempre; los datos solo si se pidio
-$datos = @('config.json', 'claves.dat', 'ajustes.json', 'vigias.json', 'auto.json', 'pantalla.json', 'registro_app.jsonl', 'registro.jsonl', 'motor.token')
+$datos = @('config.json', 'claves.dat', 'ajustes.json', 'vigias.json', 'auto.json', 'pantalla.json', 'registro_app.jsonl', 'registro.jsonl', 'motor.token', 'movil.json', 'restringidas.json', 'monedas_extra.json', 'monedas_quitadas.json')
 Get-ChildItem $dest | Where-Object { $_.Name -ne 'sniper' -and $_.Name -ne 'desinstalar.ps1' -and $_.Name -ne 'Desinstalar.cmd' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 $sn = Join-Path $dest 'sniper'
 if (Test-Path $sn) {

@@ -32,6 +32,18 @@ EL RADAR
 - La cuadricula se pone roja si el grafico va para abajo y verde si va para arriba.
 - Si su equipo va sobrado, en Ajustes > Pantalla puede dejar "Radar siempre girando" (gasta mas procesador).
 
+SUS MONEDAS
+- El Sniper sigue sus listas de TradingView: lo que agrega a cualquiera de ellas entra solo en unos 5 minutos, si Bitunix
+  la deja operar por API; lo que quita de todas sale en 5 a 10 minutos. Lo avisa en Actividad.
+- El automatico solo entra en las monedas que usted marca en Ajustes: una moneda nueva nunca se marca sola.
+- Una moneda con operacion abierta no sale hasta que cierre. Si de golpe faltan mas de la mitad de las monedas, no quita ninguna.
+
+CERRAR TODAS LAS POSICIONES
+- La X roja al final de la barra (en el telefono: Posiciones > "CERRAR TODAS") cierra a mercado TODAS las posiciones
+  de su cuenta de futuros, tambien las que no abrio el Sniper. Antes le muestra la lista y le pide confirmar.
+- El automatico sigue encendido: puede volver a entrar con una señal nueva.
+- Despues de usarlo, revise en Bitunix que todo haya cerrado.
+
 APP DEL TELEFONO (ANDROID, OPCIONAL)
 Tailscale en la PC y en el telefono con la misma cuenta, "Tailscale DNS" APAGADO en los dos
 (en Linux:  sudo tailscale set --accept-dns=false), y en el Sniper: Ajustes > Telefono > encender y escanear el QR.

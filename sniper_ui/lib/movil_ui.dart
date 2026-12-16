@@ -101,7 +101,7 @@ class _CentroMandoState extends State<CentroMando> with TickerProviderStateMixin
               child: IndexedStack(index: _tab, children: [
                 _Comando(s, _mira, _pulso, irA: _ir),
                 _Senales(s, _pulso),
-                _Posiciones(s),
+                _Posiciones(s, alCerrarTodas: () => cerrarTodas(s)),
                 _Actividad(s),
               ]),
             ),
@@ -829,8 +829,9 @@ class _TarjetaSenal extends StatelessWidget {
 
 // ---------------------------------------------------------------- posiciones
 class _Posiciones extends StatelessWidget {
-  const _Posiciones(this.s);
+  const _Posiciones(this.s, {this.alCerrarTodas});
   final SniperEstado s;
+  final VoidCallback? alCerrarTodas;
   @override
   Widget build(BuildContext context) {
     final e = s.e;
@@ -849,6 +850,11 @@ class _Posiciones extends StatelessWidget {
               _res('MARGEN', r['margen'] as List),
             ]),
           ),
+        ),
+      if (alCerrarTodas != null && pos.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Align(alignment: Alignment.centerRight, child: _Pulsable(onTap: alCerrarTodas!, child: _Insignia('CERRAR TODAS', N.rojo, relleno: true, size: 9.5))),
         ),
       if (pos.isEmpty) _Vacio(Icons.shield_moon_outlined, 'Sin posiciones abiertas', 'El vigilante cuida el BE, el parcial y el stop de cada operacion.'),
       for (final p in pos) Padding(padding: const EdgeInsets.only(bottom: 12), child: _TarjetaPosicion(s, p as Map)),

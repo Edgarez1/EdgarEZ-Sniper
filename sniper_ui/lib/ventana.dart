@@ -171,11 +171,12 @@ class _RaizState extends State<Raiz> with WindowListener {
               maxWidth: double.infinity,
               maxHeight: double.infinity,
               // Una sola pieza a la vez: el panel, o en su mismo lugar la pantalla que se abra (Confirmar, Ajustes...).
-              child: Opacity(
-                opacity: _tapar ? 0 : 1,
-                child: Transform.scale(
-                  scale: _escala,
-                  alignment: Alignment.topLeft,
+              // La escala va por fuera: con Opacity fuera, en Mediana los toques mas alla del tamaño sin agrandar se perdian.
+              child: Transform.scale(
+                scale: _escala,
+                alignment: Alignment.topLeft,
+                child: Opacity(
+                  opacity: _tapar ? 0 : 1,
                   child: MediaQuery(
                     data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(letra)),
                     child: KeyedSubtree(

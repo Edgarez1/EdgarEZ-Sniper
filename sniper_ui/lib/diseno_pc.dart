@@ -149,7 +149,7 @@ class _VentanaPCState extends State<VentanaPC> with TickerProviderStateMixin, _V
                   behavior: const MaterialScrollBehavior().copyWith(scrollbars: false),
                   child: !listo
                       ? _Esperando(s)
-                      : IndexedStack(index: _tab, children: [_comando(e, sen, pos), _Senales(s, pulso), _Posiciones(s), _Actividad(s)]),
+                      : IndexedStack(index: _tab, children: [_comando(e, sen, pos), _Senales(s, pulso), _Posiciones(s, alCerrarTodas: () => cerrarTodas(s)), _Actividad(s)]),
                 ),
               ),
               _BarraInferior(_tab, _ir, senales: sen.length, posiciones: pos.length),

@@ -388,6 +388,16 @@ class _VentanaCompactaState extends State<VentanaCompacta> with TickerProviderSt
               ),
             ),
           ),
+        Container(width: 1, height: 16, color: N.linea),
+        Expanded(
+          child: Tooltip(
+            message: 'Cerrar todas las posiciones',
+            waitDuration: const Duration(milliseconds: 500),
+            child: _pos.isNotEmpty
+                ? _pulsar(() => cerrarTodas(s), const Center(child: Icon(Icons.cancel_outlined, size: 15, color: N.rojo)))
+                : Center(child: Icon(Icons.cancel_outlined, size: 15, color: N.tenue.withValues(alpha: 0.4))),
+          ),
+        ),
       ]),
     );
   }

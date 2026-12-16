@@ -2,7 +2,7 @@
 # Toda la logica del Sniper sin ventanas: Bitunix (saldo, ordenes, SL), TradingView (panel del EZ SNIPER, alertas, ajustes),
 # el vigilante (BE, parcial, limites), las claves cifradas y el atajo F8. La pantalla (Flutter, carpeta sniper_ui) le habla
 # por HTTP en 127.0.0.1 con una clave de sesion (motor.token). El motor sigue vigilando aunque se cierre la pantalla.
-import atexit, calendar, json, math, os, re, secrets, signal, subprocess, sys, threading, time, traceback, urllib.request, uuid
+import atexit, calendar, concurrent.futures, json, math, os, re, secrets, signal, subprocess, sys, threading, time, traceback, urllib.request, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -19,6 +19,11 @@ VIDA = AQUI / 'vida_motor.log'       # cuando arranca y como termina el motor (p
 LATIDO = AQUI / 'latido.txt'          # el motor lo reescribe cada 30 s: su hora es la ultima vez que estuvo vivo
 VIGIAS = AQUI / 'vigias.json'
 AJUSTES = AQUI / 'ajustes.json'
+MONEDAS_EXTRA = AQUI / 'monedas_extra.json'   # monedas que el Sniper agrego solo desde las listas de TradingView; las de config.json no se tocan
+MONEDAS_QUITADAS = AQUI / 'monedas_quitadas.json'   # monedas que el usuario saco de sus listas de TradingView; si la vuelve a poner en una lista, regresa
+LISTAS_CADA_S = 300                            # cada cuanto lee sus listas de TradingView
+RESTRINGIDAS = AQUI / 'restringidas.json'     # monedas que Bitunix rechazo por zona (code=300108): simbolo -> hora del ultimo rechazo
+RESTRINGIDA_DIAS = 7                           # cuantos dias se recuerda el rechazo antes de volver a intentar
 TOKEN = AQUI / 'motor.token'
 # Telefono (app Android): entra solo por la red privada Tailscale, con una clave propia que no cambia al reiniciar el motor.
 MOVIL = AQUI / 'movil.json'           # {"activo": bool, "token": "..."}  (ignorado por git)
@@ -113,6 +118,7 @@ def un_solo_vigilante():
 class Motor:
     def __init__(self):
         self.cfg = servidor.cargar_config()
+        self.cfg['simbolos_permitidos'] = self._unir_permitidas(self.cfg['simbolos_permitidos'])
         self.b = Bitunix.desde_config()
         self.aj = dict(AJ_DEF)
         try:
@@ -128,6 +134,10 @@ class Motor:
         except Exception:
             self.vigias = {}
         self.lock = threading.RLock()
+        try:
+            self.restringidas = {str(k): float(v) for k, v in json.loads(RESTRINGIDAS.read_text(encoding='utf-8')).items()}
+        except Exception:
+            self.restringidas = {}
         self.real = False
         self.modo_pos = None
         self.disponible = None
@@ -158,6 +168,10 @@ class Motor:
         except Exception:
             self.auto_dia = {}
         self._auto_en_curso = set()
+        self._faltan_n = {}                 # moneda -> lecturas seguidas sin aparecer en sus listas de TradingView
+        self._aviso_listas = False          # ya se aviso que la lectura de listas parece mala
+        self._cerrando = threading.Lock()   # un solo cierre total a la vez
+        self._pausa_vig = {}                # clave de vigia -> hora hasta la que no toca esa posicion (solo en memoria)
 
     # ================= eventos para la pantalla =================
     def evento(self, tipo, **datos):
@@ -655,6 +669,93 @@ class Motor:
         except ValueError:
             return None
 
+    def _leer_monedas(self, ruta):
+        try:
+            return [str(x) for x in json.loads(ruta.read_text(encoding='utf-8'))]
+        except Exception:
+            return []
+
+    def _leer_extra(self):
+        return self._leer_monedas(MONEDAS_EXTRA)
+
+    def _unir_permitidas(self, base):
+        """Las permitidas de config.json mas las que el Sniper agrego solo (al final, sin repetir), menos las que el usuario quito."""
+        out = list(base)
+        vistas = set(out)
+        for s in self._leer_extra():
+            if s not in vistas:
+                vistas.add(s)
+                out.append(s)
+        quitadas = set(self._leer_monedas(MONEDAS_QUITADAS))
+        return [s for s in out if s not in quitadas]
+
+    def _agregar_nuevas(self, listas):
+        """Agrega solas las monedas de sus listas de TradingView que Bitunix deja operar por API. Nunca debe tumbar el escaner."""
+        try:
+            cand = cdp.bases_de_listas(listas) - set(self.cfg['simbolos_permitidos'])
+            if not cand:
+                return
+            pares = Bitunix.publico('/api/v1/futures/market/trading_pairs')
+            nuevas = sorted(p['symbol'] for p in pares
+                            if p.get('symbol') in cand and p.get('symbolStatus') == 'OPEN' and p.get('isApiSupported', True))
+            if not nuevas:
+                return
+            MONEDAS_EXTRA.write_text(json.dumps(sorted(set(self._leer_extra()) | set(nuevas)), ensure_ascii=False, indent=1), encoding='utf-8')
+            quitadas = self._leer_monedas(MONEDAS_QUITADAS)
+            if any(s in quitadas for s in nuevas):
+                MONEDAS_QUITADAS.write_text(json.dumps(sorted(set(quitadas) - set(nuevas)), ensure_ascii=False, indent=1), encoding='utf-8')
+            self.cfg['simbolos_permitidos'] = list(self.cfg['simbolos_permitidos']) + [s for s in nuevas if s not in self.cfg['simbolos_permitidos']]
+            nombres = ', '.join(s[:-4] if s.endswith('USDT') else s for s in nuevas)
+            self.log('Monedas nuevas de sus listas de TradingView: %s. El escaner ya las revisa; para el automatico, marquelas en Ajustes.' % nombres, 'aviso')
+            anotar('monedas', dict(nuevas=nuevas))
+        except Exception as e:
+            anotar('error', dict(paso='monedas nuevas', error=str(e)))
+
+    def _quitar_ausentes(self, listas):
+        """Quita del catalogo las monedas que el usuario saco de todas sus listas de TradingView. Nunca debe tumbar el escaner."""
+        try:
+            bases = cdp.bases_de_listas(listas)
+            permitidas = list(self.cfg['simbolos_permitidos'])
+            ausentes = [s for s in permitidas if s not in bases]
+            if not bases or len(ausentes) * 2 > len(permitidas):
+                self._faltan_n = {}
+                if not self._aviso_listas:
+                    self._aviso_listas = True
+                    self.log('En sus listas de TradingView faltan %d de %d monedas. Por si es un fallo de lectura, no quite ninguna.'
+                             % (len(ausentes), len(permitidas)), 'aviso')
+                return
+            self._aviso_listas = False
+            self._faltan_n = {s: self._faltan_n.get(s, 0) + 1 for s in ausentes}
+            candidatas = [s for s in ausentes if self._faltan_n[s] >= 2]
+            if not candidatas:
+                return
+            with self.lock:
+                en_uso = set(p.get('symbol') for p in self.posiciones) | set(self._auto_en_curso)
+                en_uso |= set(v.get('sim') for v in self.vigias.values() if not v.get('hecho'))
+            quitar = [s for s in candidatas if s not in en_uso]
+            if not quitar:
+                return
+            previas = self._leer_monedas(MONEDAS_QUITADAS)
+            MONEDAS_QUITADAS.write_text(json.dumps(sorted(set(previas) | set(quitar)), ensure_ascii=False, indent=1), encoding='utf-8')
+            extra = self._leer_extra()
+            if any(s in extra for s in quitar):
+                MONEDAS_EXTRA.write_text(json.dumps(sorted(set(extra) - set(quitar)), ensure_ascii=False, indent=1), encoding='utf-8')
+            del_auto = [s for s in quitar if s in (self.aj.get('auto_monedas') or [])]
+            with self.lock:
+                self.cfg['simbolos_permitidos'] = [s for s in self.cfg['simbolos_permitidos'] if s not in quitar]
+                for s in quitar:
+                    self.senales.pop(s, None)
+                    self._faltan_n.pop(s, None)
+                if del_auto:
+                    self.aj = dict(self.aj, auto_monedas=[s for s in self.aj['auto_monedas'] if s not in quitar])
+                    AJUSTES.write_text(json.dumps(self.aj, indent=2, ensure_ascii=False), encoding='utf-8')
+            corto = lambda l: ', '.join(s[:-4] if s.endswith('USDT') else s for s in l)
+            self.log('Monedas que usted quito de TradingView: %s. Ya no estan en el Sniper.' % corto(quitar)
+                     + (' Tambien salieron del automatico: %s.' % corto(del_auto) if del_auto else ''), 'aviso')
+            anotar('monedas', dict(quitadas=quitar, del_automatico=del_auto))
+        except Exception as e:
+            anotar('error', dict(paso='monedas quitadas', error=str(e)))
+
     def _bucle_escaner(self):
         con, vistos = None, {}          # vistos: sim -> {(tf, lado): pts} de la vuelta anterior (tabla de temporalidades)
         while not self.apagar.is_set():
@@ -666,8 +767,11 @@ class Motor:
             try:
                 if con is None:
                     con = cdp.CDP(cdp.pagina_grafico())
-                if not self._esc_mapa or time.time() - self._esc_mapa_t > 600:
-                    self._esc_mapa = cdp.mapa_simbolos(json.loads(con.evaluar(cdp.JS_LISTAS)), set(self.cfg['simbolos_permitidos']))
+                if not self._esc_mapa or time.time() - self._esc_mapa_t > LISTAS_CADA_S:
+                    listas = json.loads(con.evaluar(cdp.JS_LISTAS))
+                    self._agregar_nuevas(listas)
+                    self._quitar_ausentes(listas)
+                    self._esc_mapa = cdp.mapa_simbolos(listas, set(self.cfg['simbolos_permitidos']))
                     self._esc_mapa_t = time.time()
                 lista = [s for s in sorted(self.cfg['simbolos_permitidos']) if s in self._esc_mapa]
                 self.esc.update(estado='escaneando', monedas=len(lista), error='')
@@ -844,11 +948,36 @@ class Motor:
         n = sum(1 for p in self.posiciones if self.vigias.get(self._clave_pos(p), {}).get('auto'))
         return n + len(self._auto_en_curso)
 
+    def _marcar_restringida(self, sim):
+        """Bitunix rechazo abrir esa moneda por zona: se anota la hora y se guarda (self.lock es RLock, se puede llamar con el tomado)."""
+        with self.lock:
+            self.restringidas[sim] = time.time()
+            try:
+                RESTRINGIDAS.write_text(json.dumps(self.restringidas, ensure_ascii=False, indent=1), encoding='utf-8')
+            except Exception:
+                pass
+
+    def _restringida(self, sim):
+        t = self.restringidas.get(sim)
+        return bool(t) and time.time() - t < RESTRINGIDA_DIAS * 86400
+
+    def _quitar_restringida(self, sim):
+        """Una orden SI entro: la moneda ya no esta restringida."""
+        with self.lock:
+            if sim in self.restringidas:
+                self.restringidas.pop(sim, None)
+                try:
+                    RESTRINGIDAS.write_text(json.dumps(self.restringidas, ensure_ascii=False, indent=1), encoding='utf-8')
+                except Exception:
+                    pass
+
     def _auto_bloqueo(self, sim):
         """Por que el automatico NO puede entrar ahora en esa moneda ('' si puede). Se llama con self.lock tomado."""
         d = self._auto_hoy()
         if self.equity is None or not d.get('fecha'):
             return 'sin datos de la cuenta de Bitunix'
+        if self._restringida(sim):
+            return 'Bitunix no permite abrir %s desde su zona' % sim.replace('USDT', '')
         perdida = d['inicio'] - self.equity
         tope = float(self.aj.get('auto_perdida_dia', 6))          # 0 = sin pausa por perdida
         if tope > 0 and perdida >= tope:
@@ -924,14 +1053,21 @@ class Motor:
                 raise RuntimeError(f.get('motivo', 'FUEGO fallo'))
             rid = f['resultado']
             with self.lock:
-                self._auto_hoy().setdefault('entradas', []).append(dict(sim=sim, tf=tf, lado=lado, t=time.time(),
-                                                                        hora=time.strftime('%H:%M'), real=self.real))
+                ent_nueva = dict(sim=sim, tf=tf, lado=lado, t=time.time(), hora=time.strftime('%H:%M'), real=self.real)
+                self._auto_hoy().setdefault('entradas', []).append(ent_nueva)
                 self._guardar_auto()
             res = self.resultados.get(rid, {})
             for _ in range(60):             # esperar a que Bitunix responda (las ordenes van en otro hilo)
                 if not str(res.get('titulo', '')).startswith('Enviando'):
                     break
                 time.sleep(0.5)
+            if self.real and res.get('enviadas') == 0:      # no entro nada: se quita la entrada anotada y cae en "no entro"
+                with self.lock:
+                    ent = self._auto_hoy().get('entradas', [])
+                    if ent_nueva in ent:
+                        ent.remove(ent_nueva)
+                    self._guardar_auto()
+                raise RuntimeError(res.get('titulo', 'no se envio ninguna orden'))
             self.refrescar()
             txt = '%s%s · margen $%.2f · SL %s · %dx' % ('' if self.real else 'PRUEBA: ', nom, pl['margen'], fmt(d['sl'], pl['qp']), d['apal'])
             self.log('AUTOMATICO: entro en ' + txt + ' · ' + res.get('titulo', ''), 'ok' if self.real else 'aviso')
@@ -1020,12 +1156,12 @@ class Motor:
     def nuevo_plan(self, d):
         if d['sim'] not in self.cfg['simbolos_permitidos']:
             try:  # releer la lista por si se agrego una moneda sin reiniciar
-                self.cfg['simbolos_permitidos'] = servidor.cargar_config()['simbolos_permitidos']
+                self.cfg['simbolos_permitidos'] = self._unir_permitidas(servidor.cargar_config()['simbolos_permitidos'])
             except Exception:
                 pass
         if d['sim'] not in self.cfg['simbolos_permitidos']:
-            return dict(ok=False, motivo='%s no esta en sus monedas permitidas.\n\nLa lista sale de sus monedas de TradingView que Bitunix deja '
-                                         'operar por API. Si Bitunix no la ofrece, no se puede operar con el Sniper.' % d['sim'])
+            return dict(ok=False, motivo='%s no esta en sus listas de TradingView.\n\nAgreguela a cualquiera de sus listas y el Sniper la toma solo '
+                                         'en unos 5 minutos, si Bitunix la deja operar por API.' % d['sim'])
         try:
             d['ultimo'] = self.b.precio(d['sim'])
             d['par'] = self.b.par(d['sim'])
@@ -1091,6 +1227,8 @@ class Motor:
             err.append('El margen $%.2f no cabe en su saldo ($%.2f).' % (margen, self.disponible))
         if margen > self.cfg['max_margen_total_usd']:
             err.append('El margen pasa el tope de config.json ($%.0f).' % self.cfg['max_margen_total_usd'])
+        if self._restringida(d['sim']):
+            av.append('Bitunix rechazo %s hace poco: no permite abrirla desde su zona. Puede que esta tampoco entre.' % d['sim'].replace('USDT', ''))
         if any(p.get('symbol') == d['sim'] for p in self.posiciones):
             av.append('Ya tiene una posicion abierta en %s.' % d['sim'])
         if d.get('apal_original'):
@@ -1245,24 +1383,32 @@ class Motor:
         try:
             paso(0, lambda: self.b.apalancamiento(d['sim'], d['apal']))
         except Exception:
+            res['enviadas'] = 0
             res.update(titulo='No se envio nada: fallo el apalancamiento', tono='down')
             return
-        enviadas, mercado_ok = 0, False
+        enviadas, mercado_ok, restr = 0, False, False
         for k, (et, c) in enumerate(cuerpos, 1):
+            if restr:                                   # Bitunix ya dijo que esta moneda no se abre desde esta zona
+                res['pasos'][k].update(estado='mal', ms='no enviada')
+                continue
             try:
                 try:
                     r = paso(k, lambda c=c: self.b.orden(c))
-                except Exception:
-                    if 'tpOrderType' not in c:
+                except Exception as e1:
+                    if 'code=300108' in str(e1) or 'tpOrderType' not in c:
                         raise
                     c = {kk: vv for kk, vv in c.items() if kk not in ('tpOrderType', 'tpOrderPrice')}      # reintento sin TP limite
                     self.log('Bitunix no acepto el TP como orden limite; reintento %s con el TP normal.' % et, 'aviso')
                     r = paso(k, lambda c=c: self.b.orden(c))
                 enviadas += 1
+                self._quitar_restringida(d['sim'])
                 mercado_ok = mercado_ok or c['orderType'] == 'MARKET'
                 anotar('orden', dict(entrada=et, cuerpo=c, respuesta=r))
-            except Exception:
-                pass
+            except Exception as e2:
+                if 'code=300108' in str(e2):
+                    restr = True
+                    res['pasos'][k].update(estado='mal', ms='no permitida en su zona')
+                    self._marcar_restringida(d['sim'])
         if hay_mercado:
             i_sl = len(res['pasos']) - 1
             if mercado_ok:
@@ -1300,6 +1446,13 @@ class Motor:
                 d['sim'], ('TP1 (%s)' % fmt(d['tp1'], pl['qp'])) if self.aj['manejo'] == 'A' else 'BE (%.1fR)' % float(self.aj['be_r']),
                 50 if self.aj['manejo'] == 'A' else self.aj['parcial_pct']), 'ok')
         ok_todo = enviadas == len(cuerpos)
+        res['enviadas'] = enviadas                  # antes del titulo: el automatico espera a que el titulo deje de decir 'Enviando'
+        if restr and enviadas == 0:
+            nom = d['sim'].replace('USDT', '')
+            self.log('Bitunix no permite abrir %s desde su zona (code=300108): no se envio nada. Se recuerda %d dias.' % (nom, RESTRINGIDA_DIAS), 'mal')
+            res.update(titulo='Bitunix no permite abrir %s desde su zona: no se envio nada' % nom, tono='down')
+            self.refrescar()
+            return
         res.update(titulo='Operacion enviada a Bitunix' if ok_todo else 'Enviadas %d de %d ordenes: revise las que fallaron' % (enviadas, len(cuerpos)),
                    tono='up' if ok_todo else 'warn')
         self.refrescar()
@@ -1362,6 +1515,8 @@ class Motor:
         q = self.log
         if v.get('hecho'):
             return
+        if time.time() < self._pausa_vig.get(k, 0):
+            return                          # se esta cerrando todo
         ps = [p for p in pos if p.get('symbol') == v['sim'] and (str(p.get('side')).upper() in ('BUY', 'LONG')) == v['largo']]
         if not ps:
             if v.get('vista'):
@@ -1777,6 +1932,15 @@ class Motor:
                 raise RuntimeError('Bitunix sigue mostrando %d limite(s) pendiente(s)' % len(quedan))
 
     # ================= cerrar posicion =================
+    def _cuerpo_cierre(self, p):
+        largo = str(p.get('side')).upper() in ('BUY', 'LONG')
+        c = dict(symbol=p['symbol'], qty=str(p['qty']), orderType='MARKET', clientId='sn%sc' % uuid.uuid4().hex[:12])
+        if self.es_hedge():
+            c.update(side='BUY' if largo else 'SELL', tradeSide='CLOSE', positionId=str(p['positionId']))
+        else:
+            c.update(side='SELL' if largo else 'BUY', reduceOnly=True)
+        return c
+
     def cerrar_posicion(self, pos_id):
         p = next((x for x in self.posiciones if str(x.get('positionId')) == str(pos_id)), None)
         if not p:
@@ -1785,12 +1949,7 @@ class Motor:
         if not self.real:
             self.log('PRUEBA: ' + txt, 'aviso')
             return dict(ok=True, mensaje='Modo PRUEBA: no se cerro nada.\n' + txt)
-        largo = str(p.get('side')).upper() in ('BUY', 'LONG')
-        c = dict(symbol=p['symbol'], qty=str(p['qty']), orderType='MARKET', clientId='sn%sc' % uuid.uuid4().hex[:12])
-        if self.es_hedge():
-            c.update(side='BUY' if largo else 'SELL', tradeSide='CLOSE', positionId=str(p['positionId']))
-        else:
-            c.update(side='SELL' if largo else 'BUY', reduceOnly=True)
+        c = self._cuerpo_cierre(p)
         try:
             r = self.b.orden(c)
             anotar('cierre', dict(cuerpo=c, respuesta=r))
@@ -1800,6 +1959,97 @@ class Motor:
         except Exception as e:
             anotar('error', dict(paso='cierre', cuerpo=c, error=str(e)))
             return dict(ok=False, motivo='No pude cerrar: %s' % e)
+
+    def cerrar_todas(self):
+        if not self.real:
+            lista = [str(p.get('symbol')) for p in self.posiciones]
+            if not lista:
+                return dict(ok=True, mensaje='No hay posiciones abiertas.')
+            self.log('PRUEBA: cerrar todas (%d)' % len(lista), 'aviso')
+            return dict(ok=True, mensaje='Modo PRUEBA: no se cerro nada.\nSe cerrarian %d: %s' % (len(lista), ', '.join(lista)))
+        if not self._cerrando.acquire(blocking=False):
+            return dict(ok=False, motivo='Ya estoy cerrando las posiciones. Espere unos segundos.')
+        claves_ = set()
+        try:
+            try:
+                pos = self.b.posiciones()
+            except Exception as e:
+                return dict(ok=False, motivo='No pude leer las posiciones en Bitunix, no se cerro nada: %s' % e)
+            if not pos:
+                self.refrescar()
+                return dict(ok=True, mensaje='No hay posiciones abiertas.')
+            n = len(pos)
+            claves_ = {self._clave_pos(p) for p in pos}
+            for k in claves_:
+                self._pausa_vig[k] = time.time() + 60
+            errores = {}
+            lim_mal = []
+
+            def cerrar(p):
+                k = self._clave_pos(p)
+                try:
+                    v = self.vigias.get(k)
+                    if v:
+                        for clave in ('mk_be', 'mk_tp1'):
+                            oid = (v.get(clave) or {}).get('oid')
+                            if oid:
+                                try:
+                                    self.b.cancelar(v['sim'], [oid])
+                                except Exception:
+                                    pass
+                                v[clave]['oid'] = None
+                    c = self._cuerpo_cierre(p)
+                    try:
+                        r = self.b.orden(c)
+                        anotar('cierre', dict(cuerpo=c, respuesta=r, todas=True))
+                        errores.pop(k, None)
+                    except Exception as e:
+                        anotar('error', dict(paso='cierre todas', cuerpo=c, error=str(e)))
+                        errores[k] = str(e)
+                except Exception as e:
+                    errores[k] = str(e)
+
+            def limpiar(k):
+                try:
+                    v = self.vigias.get(k)
+                    if v and not v.get('hecho'):
+                        self._cancelar_limites(v)
+                except Exception as e:
+                    self.log('No pude cancelar las entradas pendientes de %s: %s' % (k.split('|')[0], e), 'mal')
+                    lim_mal.append(k.split('|')[0])
+
+            quedan = list(pos)
+            for ronda in range(2):
+                with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+                    list(ex.map(cerrar, quedan))
+                if ronda == 0:
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+                        list(ex.map(limpiar, sorted(claves_)))
+                time.sleep(1.5)
+                try:
+                    quedan = [p for p in (self.b.posiciones() or []) if self._clave_pos(p) in claves_]
+                except Exception as e:
+                    self.log('Cerrar todas: no pude comprobar: %s' % e, 'mal')
+                    return dict(ok=False, motivo='Envie los cierres, pero no pude comprobar en Bitunix si quedaron cerradas: %s. Reviselo.' % e)
+                if not quedan:
+                    break
+            self.refrescar()
+            extra = ''
+            if lim_mal:
+                extra += '\nRevise en Bitunix las entradas pendientes de: %s' % ', '.join(lim_mal)
+            if self.aj.get('auto'):
+                extra += '\nEl automatico sigue encendido: con una señal nueva puede volver a entrar.'
+            if quedan:
+                det = ', '.join('%s (%s)' % (p.get('symbol'), errores.get(self._clave_pos(p), 'sigue abierta')) for p in quedan)
+                self.log('Cerrar todas: siguen abiertas %s' % det, 'mal')
+                return dict(ok=False, motivo='Se cerraron %d de %d. Siguen abiertas: %s%s' % (n - len(quedan), n, det, extra))
+            txt = 'Cerrada la posicion.' if n == 1 else 'Cerradas las %d posiciones.' % n
+            self.log(txt, 'ok')
+            return dict(ok=True, mensaje=txt + extra)
+        finally:
+            for k in claves_:
+                self._pausa_vig.pop(k, None)
+            self._cerrando.release()
 
     # ================= modo, ajustes y claves =================
     def poner_modo(self, real):
@@ -2159,6 +2409,8 @@ def _manejador(motor, autorizado, movil=False, movil_ctl=None):
                     out = motor.parar_vigia(d.get('clave', ''))
                 elif r == '/posicion/cerrar':
                     out = motor.cerrar_posicion(d.get('id', ''))
+                elif r == '/posiciones/cerrar_todas':
+                    out = motor.cerrar_todas()
                 elif r == '/modo':
                     out = motor.poner_modo(bool(d.get('real')))
                 elif r == '/ajustes':

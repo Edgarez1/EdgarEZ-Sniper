@@ -17,6 +17,14 @@ Vaya a **[Releases](../../releases)** y descargue el paquete de su sistema:
 Necesita TradingView Desktop con el EZ SNIPER en el grafico y una clave de API de Bitunix **solo de trading (sin retiros)**.
 El programa **siempre arranca en modo PRUEBA**; el modo REAL se enciende a mano.
 
+## Novedades de la 2.7
+
+- **Cerrar todas las posiciones** con un solo boton, en la PC y en el telefono (pide confirmar antes).
+- **Las monedas siguen sus listas de TradingView**: las que agrega entran solas y las que quita salen.
+  El automatico solo opera las que usted marca en Ajustes.
+- Si Bitunix no permite una moneda en su zona, el Sniper se lo explica y deja de intentarlo.
+- La barra de la ventana mediana responde bien a los toques.
+
 ## Seguridad
 
 - Las claves de Bitunix se guardan cifradas en su propio equipo (Windows: proteccion de datos de Windows; Mac: Llavero;

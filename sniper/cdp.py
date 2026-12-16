@@ -320,6 +320,18 @@ ALIAS = {'GOLD': 'XAUUSDT', 'XAUUSD': 'XAUUSDT', 'SILVER': 'XAGUSDT', 'XAGUSD': 
          'PUMPUSDT': 'PUMPFUNUSDT'}
 
 
+def bases_de_listas(listas):
+    """Set de pares (ej. 'STRKUSDT') de todas las listas de TradingView, con la misma regla de mapa_simbolos; solo los que terminan en USDT."""
+    out = set()
+    for lista in listas:
+        for s in lista:
+            b = s.split(':')[-1].replace('.P', '')
+            b = ALIAS.get(b, b)
+            if b.endswith('USDT'):
+                out.add(b)
+    return out
+
+
 def mapa_simbolos(listas, permitidos):
     """{'SOLUSDT': 'BINANCE:SOLUSDT.P', ...} con las monedas permitidas que estan en sus listas. Prefiere el perpetuo (.P)."""
     out = {}

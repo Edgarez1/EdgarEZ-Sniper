@@ -42,6 +42,34 @@ void cerrarPosicion(SniperEstado s, Map p) {
   }));
 }
 
+void cerrarTodas(SniperEstado s) {
+  final pos = (s.e?['posiciones'] as List?) ?? const [];
+  if (pos.isEmpty) return;
+  final n = pos.length;
+  final lineas = <String>[
+    for (final p in pos.take(6))
+      '${(p as Map)['sim']} ${p['largo'] == true ? 'LONG' : 'SHORT'} ${(p['pnl'] as List?)?.first ?? ''}',
+    if (n > 6) 'y ${n - 6} mas',
+  ];
+  final total = ((s.e?['resumen'] as Map?)?['total'] as List?)?.first;
+  final auto = (s.e?['auto'] as Map?)?['activo'] == true;
+  s.abrir(Hoja('pregunta', {
+    'titulo': 'Cerrar todas',
+    'texto': 'Cerrar a mercado ${n == 1 ? 'la posicion abierta' : 'las $n posiciones abiertas'} en su cuenta, tambien las que no abrio el Sniper:\n\n'
+        '${lineas.join('\n')}\n\n'
+        '${total != null ? 'Total ahora: $total (antes de comisiones; puede cambiar al cerrar).\n' : ''}'
+        'Tambien se cancelan las entradas pendientes del Sniper en esas monedas.\n'
+        '${auto ? 'El automatico sigue encendido: puede volver a entrar con una señal nueva.\n' : ''}'
+        '${s.real ? 'Son ordenes REALES en Bitunix.' : 'Modo PRUEBA: no se enviara nada.'}',
+    'si': 'Cerrar todas',
+    'peligro': s.real,
+    'accion': () async {
+      final r = await s.post('/posiciones/cerrar_todas');
+      s.aviso('Cerrar todas', (r['mensaje'] ?? r['motivo'] ?? '') as String);
+    },
+  }));
+}
+
 /// Pone en TradingView la moneda (y temporalidad) de una posicion.
 void verPosicion(SniperEstado s, Map p) {
   final deInfo = RegExp(r'^(\d+[mhHDdWw]|D|W)\s·').firstMatch('${p['info']}')?.group(1) ?? '';

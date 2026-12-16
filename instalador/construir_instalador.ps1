@@ -61,7 +61,7 @@ if (Test-Path $apk) {
 Set-Content (Join-Path $pkg 'VERSION.txt') "EdgarEZ Sniper $Version · $(Get-Date -Format 'yyyy-MM-dd')" -Encoding ASCII
 
 # 6) control: ningun dato personal dentro del paquete
-$prohibidos = 'config.json', 'claves.dat', 'ajustes.json', 'vigias.json', 'auto.json', 'pantalla.json', 'motor.token', 'registro_app.jsonl', 'registro.jsonl'
+$prohibidos = 'config.json', 'claves.dat', 'ajustes.json', 'vigias.json', 'auto.json', 'pantalla.json', 'motor.token', 'registro_app.jsonl', 'registro.jsonl', 'movil.json', 'restringidas.json', 'monedas_extra.json', 'monedas_quitadas.json'
 $hallados = Get-ChildItem $pkg -Recurse -File | Where-Object { $prohibidos -contains $_.Name }
 if ($hallados) { throw "El paquete contiene datos personales: $($hallados.FullName -join ', ')" }
 
