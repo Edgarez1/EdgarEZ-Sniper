@@ -48,6 +48,19 @@ CERRAR TODAS LAS POSICIONES
 - El automatico sigue encendido: puede volver a entrar con una señal nueva.
 - Despues de usarlo, revise en Bitunix que todo haya cerrado.
 
+VIGILAR UNA OPERACION ABIERTA A MANO
+- En Posiciones, pulse "vigilar" junto a una operacion que no abrio el Sniper (en la PC o en el telefono).
+- Lee en Bitunix su entrada, su stop y su TP, y le explica que va a hacer. Nada cambia hasta que usted confirma.
+- Desde ahi la cuida igual que las suyas: al llegar al BE sube el stop a la entrada y cierra un parcial, y sigue con el TP1.
+- Si no tiene stop, se lo pide: sin stop no la vigila. En modo PRUEBA solo lo simula.
+
+PROTECCIONES
+- Si el precio del grafico y el de Bitunix difieren mas de 1 %, el Sniper no entra y le dice que grafico usar.
+- Si al llegar al BE no se puede cobrar el parcial, o lo cobrado no alcanza para las comisiones, el stop sube un poco
+  mas alla de la entrada (hasta 0.15 %) para ayudar a pagarlas. No es garantia: en un movimiento brusco el stop puede ejecutarse a un precio peor.
+- Las señales del escaner se quedan en la lista mientras su operacion siga viva (hasta SL, TP, BE o cambio de tendencia).
+  El automatico solo entra en las recientes.
+
 APP DEL TELEFONO (ANDROID, OPCIONAL)
 Igual que en Windows (vea LEEME.txt del paquete de Windows o la pagina del proyecto):
 Tailscale en el Mac y en el telefono con la misma cuenta, "Tailscale DNS" APAGADO en los dos,

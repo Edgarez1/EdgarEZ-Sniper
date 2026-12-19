@@ -29,8 +29,13 @@ TOKEN = AQUI / 'motor.token'
 MOVIL = AQUI / 'movil.json'           # {"activo": bool, "token": "..."}  (ignorado por git)
 PUERTO_MOVIL = 8791
 MOVIL_PROHIBIDO = ('/claves', '/registro', '/apagar')   # desde el telefono no se tocan las claves ni se apaga el motor
-AJ_DEF = dict(be_r=1.0, parcial_pct=25.0, cancelar_limites=True, tp1_extra=False, modo_pos='auto', manejo='B',
+AJ_DEF = dict(be_r=1.0, parcial_pct=25.0,
+              be_colchon_pct=0.15,   # si el parcial del BE no se cobro: el stop sube este % mas alla de la entrada para pagar comisiones (0 = apagado)
+              com_taker_pct=0.06,   # comision de Bitunix a mercado (%), para estimar si el parcial del BE paga las comisiones
+              com_maker_pct=0.02,   # comision de Bitunix con orden limite (%)
+              cancelar_limites=True, tp1_extra=False, modo_pos='auto', manejo='B',
               aviso_capital_veces=3.0, aviso_riesgo_pct=25.0, aviso_precio_pct=3.0, atajo='F8', ack_solo_trading=False,
+              max_dif_grafico_pct=1.0,   # si el precio del grafico y el de Bitunix difieren mas que esto (%), no se puede disparar
               tv_sin_preguntar=False, voz=True, escaner=True, escaner_pts=[2, 3],
               escaner_tfs=['3m', '5m', '15m', '1h', '4h', '8h', '1d'],
               # automatico: entra solo en las monedas marcadas cuando el escaner confirma una señal
@@ -50,7 +55,8 @@ MANUAL_CADA_S = 10         # cada cuanto revisa si usted toco la operacion a man
 MANUAL_CONFIRMA = 2        # lecturas seguidas que deben coincidir antes de soltarla (evita falsas alarmas)
 MANUAL_GRACIA_S = 30       # tras ver la posicion por primera vez no revisa nada (Bitunix tarda en colocar el stop)
 MAX_VELAS_NUEVA = 3        # una señal solo es "nueva" si su etiqueta nacio hace 3 velas o menos de su temporalidad
-VIDA_MAX_MIN = 30           # una señal del escaner no dura mas de 30 min en la lista (ni mas de 3 velas de su temporalidad)
+VIDA_MAX_MIN = 30           # vigencia de una señal solo para el automatico y para no repetir avisos: max 30 min (ni mas de 3 velas de su temporalidad)
+SENAL_SIN_VER_MIN = 15      # si el escaner lleva mas que esto sin poder revisar una señal, no se muestra (no se sabe si sigue viva)
 ESCANER_JS = AQUI / 'escaner.js'
 SIN_VENTANA = sistema.SIN_VENTANA
 
@@ -71,6 +77,25 @@ def miles(x, dec):
 def abajo(x, dec):
     f = 10 ** dec
     return math.floor(x * f + 1e-9) / f
+
+
+def pct_colchon_cobrado(avg, largo, qty0, cant, px_parcial, resto, taker_pct, maker_pct, tope_pct):
+    """% que debe subir el stop mas alla de la entrada para que, si el resto sale en el stop, la operacion no pierda por comisiones,
+    sabiendo que el parcial del BE si se cobro. Estima entradas y salida del resto a mercado y el parcial como maker.
+    Devuelve 0 si la ganancia del parcial ya cubre las comisiones; nunca mas que tope_pct."""
+    try:
+        avg, qty0, cant, px_parcial, resto = float(avg), float(qty0), float(cant), float(px_parcial), float(resto)
+        taker_pct, maker_pct, tope_pct = float(taker_pct), float(maker_pct), float(tope_pct)
+        s = 1 if largo else -1
+        ganancia = cant * (px_parcial - avg) * s
+        comisiones = taker_pct / 100.0 * avg * qty0 + maker_pct / 100.0 * px_parcial * cant + taker_pct / 100.0 * avg * resto
+        falta = comisiones - ganancia
+        if falta <= 0 or resto <= 0 or avg <= 0:
+            return 0.0
+        pct = falta / resto / avg * 100.0 * 1.1            # 10 % de margen
+        return min(pct, tope_pct) if tope_pct > 0 else 0.0
+    except (TypeError, ValueError, ZeroDivisionError):
+        return 0.0
 
 
 def anotar(tipo, datos):
@@ -171,6 +196,7 @@ class Motor:
         self._faltan_n = {}                 # moneda -> lecturas seguidas sin aparecer en sus listas de TradingView
         self._aviso_listas = False          # ya se aviso que la lectura de listas parece mala
         self._cerrando = threading.Lock()   # un solo cierre total a la vez
+        self._vigilando_ya = threading.Lock()   # una sola activacion manual del vigilante a la vez
         self._pausa_vig = {}                # clave de vigia -> hora hasta la que no toca esa posicion (solo en memoria)
 
     # ================= eventos para la pantalla =================
@@ -317,6 +343,23 @@ class Motor:
     def _clave_pos(self, p):
         return '%s|%s' % (p.get('symbol'), 'L' if str(p.get('side', '')).upper() in ('BUY', 'LONG') else 'S')
 
+    def _vigia_de(self, p):
+        """El vigilante que de verdad es de ESTA posicion (no uno viejo de otra operacion de la misma moneda y lado), o None."""
+        v = self.vigias.get(self._clave_pos(p))
+        if not v:
+            return None
+        if not v.get('hecho'):
+            return v
+        if v.get('fin') in ('cerrada', 'sin posicion'):
+            return None
+        try:
+            if v.get('pid') is not None:
+                return v if str(v['pid']) == str(p.get('positionId')) else None
+            avg = float(v.get('avg') or 0)
+            return v if abs(avg - float(p.get('avgOpenPrice') or 0)) <= 1e-9 * max(1, avg) else None
+        except (TypeError, ValueError):
+            return None
+
     def estado(self, desde=0):
         with self.lock:
             pos = list(self.posiciones)
@@ -325,7 +368,7 @@ class Motor:
             base = (self.disponible or 0) + marg
 
             def riesgo_de(p):
-                vg = self.vigias.get(self._clave_pos(p))
+                vg = self._vigia_de(p)
                 if not vg or vg.get('hecho') and vg.get('fin') != 'BE':
                     return None
                 if vg.get('sl_ok'):
@@ -337,18 +380,19 @@ class Motor:
                 r_ = riesgo_de(p)
                 riesgos.append(r_)
                 pnl, mg = float(p.get('unrealizedPNL') or 0), float(p.get('margin') or 0)
-                vg = self.vigias.get(self._clave_pos(p))
-                etiqueta = '%s · ' % vg['tf'] if vg and vg.get('tf') else ('manual · ' if r_ is None else '')
+                vg = self._vigia_de(p)
+                etiqueta = '%s · ' % vg['tf'] if vg and vg.get('tf') else ('manual · ' if (vg is None or vg.get('manual')) else '')
                 filas.append(dict(
                     id=str(p.get('positionId')), sim=str(p.get('symbol', '')).replace('USDT', ''), largo=str(p.get('side', '')).upper() in ('BUY', 'LONG'),
                     apal=str(p.get('leverage')), vigilada=bool(vg and not vg.get('hecho')),
+                    puede_vigilar=not (vg and not vg.get('hecho')) and not (vg and vg.get('fin') in ('BE', 'TP1')),
                     par=str(p.get('symbol', '')), tf=(vg.get('tf') or '') if vg else '',
                     pnl=('%s$%.2f' % ('+' if pnl >= 0 else '-', abs(pnl)), 'up' if pnl >= 0 else 'down'),
                     pct=('%+.1f %%' % (100 * pnl / mg if mg else 0), 'up' if pnl >= 0 else 'down'),
                     info='%s%s a %s' % (etiqueta, p.get('qty'), p.get('avgOpenPrice')),
                     # numeros para la barra de riesgo de la app del telefono (SL -> entrada -> BE -> TP1 -> TP2, con el precio actual)
                     mapa=None if not vg or vg.get('hecho') else dict(
-                        sl=self._stop_esperado(vg), avg=float(p.get('avgOpenPrice') or vg.get('avg') or 0), be=vg.get('be'),
+                        sl=self._stop_esperado(vg), avg=float(p.get('avgOpenPrice') or vg.get('avg') or 0), be=None if vg.get('be_fijo') else vg.get('be'),
                         tp1=vg.get('tp1'), tp2=vg.get('tp2'), ult=vg.get('ult'), qp=vg.get('qp', 2), sl_ok=bool(vg.get('sl_ok'))),
                     riesgo=None if r_ is None else (('BE · sin riesgo', 'info') if r_ == 0 else
                                                    ('riesgo %.2f %% · BE %s' % (100 * r_ / base if base else 0,
@@ -586,12 +630,52 @@ class Motor:
 
     @staticmethod
     def _vida(tf):
-        """Minutos que una señal sigue vigente: 3 velas de su temporalidad, entre 5 y 30 min."""
+        """Minutos de vigencia para el automatico y para no repetir avisos: 3 velas de su temporalidad, entre 5 y 30 min."""
         return min(VIDA_MAX_MIN, max(5, TF_MIN.get(str(tf).lower(), 5) * 3))
+
+    @staticmethod
+    def _salio_en_be(x, velas, ahora, be_r):
+        """True si la operacion de la señal llego a be_r x R y despues volvio a la entrada promedio (salida en BE).
+        velas: barras de 5m [[hora_s, high, low, close], ...]. Guarda su estado en x (llenas, be_t, vela_t)."""
+        niv = x.get('niveles')
+        if not niv or not niv.get('ents'):
+            return False
+        ents, sl, largo = niv['ents'], float(niv['sl']), x['lado'] == 'LONG'
+        llenas, be_t, ultima = int(x.get('llenas', 1)), x.get('be_t'), None
+        salio = False
+        velas = [v for v in velas if len(v) == 4 and all(isinstance(n, (int, float)) for n in v)]   # una vela incompleta se ignora
+        for t, alto, bajo, cierre in sorted(velas, key=lambda v: v[0]):
+            if t + 300 <= x['desde'] or t < x.get('vela_t', 0):
+                continue          # cerro antes de nacer la señal o ya estaba procesada
+            if t < x['desde']:
+                alto = bajo = cierre   # barra donde nacio: solo vale el cierre
+            ultima = t
+            adverso, favorable = (bajo, alto) if largo else (alto, bajo)
+            prom = sum(e[1] for e in ents[:llenas]) / sum(e[1] / e[0] for e in ents[:llenas])
+            if be_t is None:
+                while llenas < len(ents) and ((adverso <= ents[llenas][0]) if largo else (adverso >= ents[llenas][0])):
+                    llenas += 1
+                    prom = sum(e[1] for e in ents[:llenas]) / sum(e[1] / e[0] for e in ents[:llenas])
+                meta = prom + (1 if largo else -1) * abs(prom - sl) * be_r
+                if (favorable >= meta) if largo else (favorable <= meta):
+                    be_t = t
+            elif t > be_t:
+                if (adverso <= prom) if largo else (adverso >= prom):
+                    salio = True
+                    break
+            elif (cierre <= prom) if largo else (cierre >= prom):
+                salio = True
+                break
+        x['llenas'], x['be_t'] = llenas, be_t
+        if ultima is not None:
+            x['vela_t'] = ultima
+        return salio
 
     def _vista_escaner(self):
         ahora = time.time()
-        sen = [x for xs in self.senales.values() for x in xs if (ahora - x['desde']) / 60 <= self._vida(x['tf'])]
+        # la señal vive lo que dure su operacion: sale de la lista cuando la tabla la apaga (SL, TP2, giro) o cuando salio en BE
+        sen = [x for xs in self.senales.values() for x in xs
+               if not x.get('salio') and (ahora - x.get('visto', x['desde'])) / 60 <= SENAL_SIN_VER_MIN]
         sen.sort(key=lambda x: (-x['desde'], -x['pts']))
         return dict(self.esc, activo=bool(self.aj.get('escaner', True)), pts=self.aj.get('escaner_pts', [2, 3]),
                     tfs=self.aj.get('escaner_tfs', TFS_SNIPER),
@@ -762,6 +846,8 @@ class Motor:
             if not (self.aj.get('escaner', True) or self.aj.get('auto')):
                 self.esc.update(estado='apagado', actual='')
                 vistos = {}
+                with self.lock:
+                    self.senales = {}      # con todo apagado la lista se vacia (antes caducaban solas por tiempo)
                 self.apagar.wait(3)
                 continue
             try:
@@ -797,17 +883,40 @@ class Motor:
                         antes = vistos.get(sim, {})
                         vistos[sim] = {k: x['pts'] for k, x in cand.items()}
                         ahora = time.time()
-                        with self.lock:   # las confirmadas siguen en la lista mientras la tabla las muestre
-                            seguir = [x for x in self.senales.get(sim, []) if (x['tf'], x['lado']) in cand and (ahora - x['desde']) / 60 <= self._vida(x['tf'])]
-                            for x in seguir:
-                                x['pts'], x['precio'] = cand[(x['tf'], x['lado'])]['pts'], cand[(x['tf'], x['lado'])]['precio']
+                        fines = []
+                        with self.lock:   # las confirmadas viven lo que dure su operacion: la tabla las apaga (SL, TP2, giro) o salen en BE
+                            seguir = []
+                            for s in self.senales.get(sim, []):
+                                k, en_tabla = (s['tf'], s['lado']), (s['tf'], s['lado']) in cand
+                                minutos = (ahora - s['desde']) / 60
+                                fin = dict(sim=sim, tf=s['tf'], lado=s['lado'], pts=s['pts'], minutos=round(minutos))
+                                # apta = el automatico todavia podria usarla (la regla vieja de permanencia)
+                                s['apta'] = s.get('apta', True) and en_tabla and minutos <= self._vida(s['tf'])
+                                if en_tabla:
+                                    s['faltas'], s['visto'] = 0, ahora
+                                    s['pts'], s['precio'] = cand[k]['pts'], cand[k]['precio']
+                                    if not s.get('salio') and self._salio_en_be(s, r.get('velas') or [], ahora, float(self.aj.get('be_r', 1.0))):
+                                        s['salio'] = True
+                                        fines.append(dict(fin, por='be'))
+                                else:
+                                    s['faltas'] = s.get('faltas', 0) + 1
+                                    contrario = (s['tf'], 'SHORT' if s['lado'] == 'LONG' else 'LONG') in cand
+                                    if s['faltas'] >= 2 or contrario:    # una lectura suelta puede fallar: se espera a la segunda
+                                        if not s.get('salio'):
+                                            fines.append(dict(fin, por='tabla'))
+                                        continue
+                                seguir.append(s)
                             self.senales[sim] = seguir
+                        for f in fines:
+                            anotar('escaner', dict(fin=f))
                         if primera:
                             continue
                         for k, x in cand.items():
                             if k in antes:
-                                if x['pts'] >= 3 > antes[k] and any((s['tf'], s['lado']) == k for s in self.senales.get(sim, [])):
-                                    self._senal_nueva(dict(x, sim=sim, sube=True))
+                                s = next((s for s in self.senales.get(sim, []) if (s['tf'], s['lado']) == k), None)
+                                if x['pts'] >= 3 > antes[k] and s and (s.get('apta', True) or not s.get('salio')):
+                                    # avisa si sigue en la lista; el automatico solo entra si la señal aun es apta (nacio hace <= _vida min)
+                                    self._senal_nueva(dict(x, sim=sim, sube=True, tarde=not s.get('apta', True)))
                                 continue
                             # señal nueva en la tabla: se confirma con el panel en SU temporalidad (lo mismo que daria Apuntar)
                             minr = float(self.aj.get('escaner_min_r', 0) or 0)
@@ -837,9 +946,14 @@ class Motor:
                             if self._ya_anunciada(sim, x['tf'], x['lado'], rr, ahora):
                                 anotar('escaner', dict(repetida=dict(sim=sim, tf=x['tf'], lado=x['lado'], pts=x['pts'])))
                                 continue
-                            x = dict(x, sim=sim, pts=panel[1], tres=panel[1] >= 3, desde=ahora)
-                            with self.lock:
-                                self.senales.setdefault(sim, []).append(x)
+                            try:    # niveles del panel (entradas y SL) para saber despues si la operacion salio en BE
+                                pl = cdp.parsear_plan(cdp.datos_de_escaner(rr))
+                                niveles = dict(ents=[[p, m] for _, p, m in sorted(pl['ents'])], sl=pl['sl'])
+                            except (ValueError, KeyError, TypeError):
+                                niveles = None
+                            x = dict(x, sim=sim, pts=panel[1], tres=panel[1] >= 3, desde=ahora, apta=True, faltas=0, visto=ahora, niveles=niveles)
+                            with self.lock:   # lista nueva sin otra igual (tf, lado), para que no salga duplicada
+                                self.senales[sim] = [y for y in self.senales.get(sim, []) if (y['tf'], y['lado']) != (x['tf'], x['lado'])] + [x]
                             self._senal_nueva(x)
                     self.apagar.wait(0.3)
                 if completa:
@@ -855,7 +969,7 @@ class Motor:
 
     def _senal_nueva(self, x):
         txt = '%s %s %s %d/3%s' % (x['sim'].replace('USDT', ''), x['tf'], x['lado'], x['pts'], ' (subio a 3/3)' if x.get('sube') else '')
-        auto = self._pasa_auto(x['sim'], x)
+        auto = self._pasa_auto(x['sim'], x) and not x.get('tarde')
         self.log('Escaner: señal nueva ' + txt + (' · AUTOMATICO' if auto else ''), 'ok')
         anotar('escaner', dict(senal=x, auto=auto))
         if self._pasa_aviso(x) or auto:
@@ -945,7 +1059,7 @@ class Motor:
         return self.auto_dia
 
     def _auto_abiertas(self):
-        n = sum(1 for p in self.posiciones if self.vigias.get(self._clave_pos(p), {}).get('auto'))
+        n = sum(1 for p in self.posiciones if (self._vigia_de(p) or {}).get('auto'))
         return n + len(self._auto_en_curso)
 
     def _marcar_restringida(self, sim):
@@ -1040,6 +1154,8 @@ class Motor:
             pid = r['plan']['id']
             d = self.planes[pid]
             e1 = d['ents'][0][1]
+            if d.get('dif_tv') is not None and abs(d['dif_tv']) > float(self.aj.get('max_dif_grafico_pct', 1.0)):
+                raise RuntimeError('el grafico y Bitunix no coinciden (%.1f %% de diferencia)' % abs(d['dif_tv']))
             dist = abs(d['ultimo'] - e1) / e1 * 100 if e1 else 0
             if dist > float(self.aj.get('auto_dist_pct', 1.0)):
                 raise RuntimeError('el precio ya se alejo %.2f %% de E1' % dist)
@@ -1174,6 +1290,8 @@ class Motor:
             else:
                 txt = 'No pude consultar el precio y las reglas de %s en Bitunix: %s' % (d['sim'], txt)
             return dict(ok=False, motivo=txt)
+        if d.get('px_tv'):
+            d['dif_tv'] = (d['ultimo'] / d['px_tv'] - 1) * 100
         # Apalancamiento que Bitunix acepta para esta moneda: si el EZ SNIPER pide mas (o menos), se ajusta solo.
         # Con menos apalancamiento se sube el margen en la misma proporcion: asi la posicion (y el riesgo) queda igual que en el plan.
         mx, mn = int(d['par'].get('maxLeverage') or 0), int(d['par'].get('minLeverage') or 1)
@@ -1201,6 +1319,11 @@ class Motor:
         err, av = [], []
         if d['sim'] not in self.cfg['simbolos_permitidos']:
             err.append('%s no esta en la lista de monedas permitidas.' % d['sim'])
+        if d.get('dif_tv') is not None and abs(d['dif_tv']) > float(self.aj.get('max_dif_grafico_pct', 1.0)):
+            sugerencia = ('Pruebe de nuevo en unos segundos.' if str(d.get('sim_tv') or '').endswith('USDT.P')
+                          else 'Use %s.P en su lista de TradingView.' % d['sim'])
+            err.insert(0, 'El grafico (%s a %s) y Bitunix (%s) no coinciden: %.1f %% de diferencia. El stop y las entradas no sirven aqui. %s'
+                       % (d.get('sim_tv') or d['sim'], fmt(d['px_tv'], 8), fmt(ult, 8), abs(d['dif_tv']), sugerencia))
         if par.get('symbolStatus') != 'OPEN' or not par.get('isApiSupported', True):
             err.append('Bitunix no deja operar %s por API ahora.' % d['sim'])
         if not int(par.get('minLeverage') or 1) <= d['apal'] <= int(par.get('maxLeverage') or 1000):
@@ -1545,10 +1668,11 @@ class Motor:
         p = ps[0]
         v['vista'] = True
         avg, qty, pid = float(p['avgOpenPrice']), float(p['qty']), str(p['positionId'])
+        v['pid'] = pid
         r = abs(avg - v['sl'])
-        if r <= 0:
+        if r <= 0 and not v.get('be_fijo'):
             return
-        be = v['nivel'] if v.get('nivel') else avg + (r if v['largo'] else -r) * float(self.aj['be_r'])
+        be = float(v['be_fijo']) if v.get('be_fijo') else (v['nivel'] if v.get('nivel') else avg + (r if v['largo'] else -r) * float(self.aj['be_r']))
         pct = v.get('pct', float(self.aj['parcial_pct']))
         ult = (precios or {}).get(v['sim']) or self.b.precio(v['sim'])
         v['avg'], v['qty'], v['be'], v['ult'] = avg, qty, be, ult
@@ -1564,12 +1688,35 @@ class Motor:
             except Exception:
                 pass
         if v.get('be_hecho') and not v.get('tp1_ok'):
-            self._etapa_tp1(v, ult, avg, qty, pid)
+            if v.get('colchon') == 'pendiente':
+                self._colchon_be(v, ult, avg, qty, pid)
+            if v.get('solo_colchon'):
+                if v.get('colchon') != 'pendiente':
+                    v['hecho'], v['fin'] = True, 'BE'
+                    with self.lock:
+                        self._guardar_vigias()
+                    q('Vigia %s: break even completado. La posicion sigue abierta sin riesgo.' % v['sim'], 'ok')
+            else:
+                self._etapa_tp1(v, ult, avg, qty, pid)
             return
         if not ((v['largo'] and ult >= be) or (not v['largo'] and ult <= be)):
+            est = v.get('mk_be')
+            if v.get('sl_ok') and not v.get('parcial_ok') and est and v.get('colchon') in (None, 'pendiente') \
+                    and float(self.aj.get('be_colchon_pct', 0)) > 0 and time.time() - est['t0'] > float(self.aj.get('parcial_maker_espera_s', 120)):
+                # el precio se devolvio y el parcial sigue sin cobrarse: su orden limite se deja en el libro, pero el stop sube el colchon
+                falta = abajo(est['cant'] - (est['qty_ini'] - qty), v['bp'])
+                if falta > 0 and falta >= v.get('minq', 0):
+                    v['colchon'] = 'pendiente'
+                    self._colchon_be(v, ult, avg, qty, pid)
+                elif v.get('colchon') != 'puesto':
+                    if not v.get('colchon_rev'):
+                        self._colchon_si_no_alcanza(v, avg, qty)   # el parcial se cobro mientras tanto: se revisa si alcanza para las comisiones
+                    if v.get('colchon') == 'pendiente':
+                        self._colchon_be(v, ult, avg, qty, pid)    # y si no alcanza, el stop sube ya (sin esperar a que vuelva al BE)
             return
         hedge = self.es_hedge()
-        v['be_nivel'] = avg                                # el stop que el propio vigilante va a poner (para no confundirlo con un cambio suyo)
+        if v.get('colchon') != 'puesto':
+            v['be_nivel'] = avg                                # el stop que el propio vigilante va a poner (para no confundirlo con un cambio suyo)
         if not v.get('sl_ok') and v.get('sl_usuario') and self._mas_protector(v, float(v['sl_usuario']), avg):
             v['sl_ok'] = True                                  # su stop a mano ya protege mas que el BE: no se toca
             q('Vigia %s: llego al nivel (%s). Su stop en %s ya protege mas que el BE; lo dejo.' % (
@@ -1611,8 +1758,17 @@ class Motor:
             if cant < v.get('minq', 0):
                 v['parcial_ok'] = True
                 q('Vigia %s: el %d %% queda bajo el minimo de Bitunix; no cierro parcial.' % (v['sim'], pct), 'aviso')
+                if pct > 0 and float(self.aj.get('be_colchon_pct', 0)) > 0 and not v.get('colchon'):
+                    v['colchon'] = 'pendiente'             # el parcial no se cobra: luego se sube el stop un poco para pagar comisiones
             elif self._parcial(v, pid, qty, cant, 'mk_be', 'del BE (%d %%)' % pct):
                 v['parcial_ok'] = True
+                if not (v.get('mk_be') or {}).get('sin_llenar'):
+                    if pct > 0 and not v.get('colchon_rev'):
+                        self._colchon_si_no_alcanza(v, avg, qty)   # el parcial si se cobro: el stop sube solo si no alcanza para las comisiones
+                    elif v.get('colchon') == 'pendiente' and not v.get('colchon_pct'):
+                        v['colchon'] = 'no'                    # al final si se cobro: el stop se queda en la entrada
+                elif pct > 0 and float(self.aj.get('be_colchon_pct', 0)) > 0 and not v.get('colchon'):
+                    v['colchon'] = 'pendiente'             # el parcial se rindio sin llenar
         if v.get('sl_ok') and not v.get('limites_ok') and not self.aj.get('cancelar_limites', True):
             v['limites_ok'] = True
         if v.get('sl_ok') and not v.get('limites_ok'):
@@ -1627,6 +1783,9 @@ class Motor:
             if v.get('tp1') and self.aj.get('tp1_regla', True) and not v.get('tp1_ok'):
                 v['be_hecho'] = True
                 q('Vigia %s: break even completado. Sigo vigilando el TP1 (%s).' % (v['sim'], fmt(v['tp1'], v['qp'])), 'ok')
+            elif v.get('colchon') == 'pendiente':
+                v['be_hecho'] = v['solo_colchon'] = True      # sigue vigilando solo para subir el stop del colchon
+                q('Vigia %s: break even completado. Sigo vigilando para cubrir comisiones.' % v['sim'], 'ok')
             else:
                 v['hecho'], v['fin'] = True, 'BE'
                 q('Vigia %s: break even completado. La posicion sigue abierta sin riesgo.' % v['sim'], 'ok')
@@ -1739,9 +1898,9 @@ class Motor:
     def _anomalia_manual(self, v, pid, qty, ult):
         """(tipo, texto, dato) de lo que se ve distinto a lo que el vigilante dejo, o None. Lanza si Bitunix no responde."""
         if v.get('tp1_sl_ok'):
-            ok = [v.get('tp1_nivel')]
+            ok = [v.get('tp1_nivel'), v.get('colchon_nivel')]
         elif v.get('sl_ok'):
-            ok = [v.get('be_nivel'), v.get('tp1_nivel')]
+            ok = [v.get('be_nivel'), v.get('tp1_nivel'), v.get('colchon_nivel')]
         else:
             ok = [v.get('sl'), v.get('be_nivel')]
         ok.append(v.get('sl_usuario'))
@@ -1813,6 +1972,7 @@ class Motor:
                     pass
                 q('Vigia %s: el parcial %s no se lleno como maker en %d s; no lo cierro a mercado.' % (sim, texto, espera), 'aviso')
                 anotar('vigia', dict(paso='parcial_sin_llenar', clave=clave, falta=falta, intentos=est['n']))
+                est['sin_llenar'] = falta
                 return True
             if time.time() - est['t'] < 15:
                 return False                                               # sigue esperando en el libro
@@ -1826,6 +1986,7 @@ class Motor:
         if time.time() - est['t0'] > espera:
             q('Vigia %s: el parcial %s no se lleno como maker en %d s; no lo cierro a mercado.' % (sim, texto, espera), 'aviso')
             anotar('vigia', dict(paso='parcial_sin_llenar', clave=clave, falta=falta, intentos=est['n']))
+            est['sin_llenar'] = falta
             return True
         try:
             compra, venta = self.b.mejor_precio(sim)
@@ -1835,6 +1996,7 @@ class Motor:
             c.update(self._lado_cierre(v, pid))
             rr = self.b.orden(c)
             est['oid'], est['t'], est['n'] = str((rr or {}).get('orderId')), time.time(), est['n'] + 1
+            est['px'] = px
             anotar('vigia', dict(paso='parcial_limite', clave=clave, cuerpo=c, respuesta=rr))
             if est['n'] == 1:
                 q('Vigia %s: parcial %s puesto como orden limite a %s (comision de maker).' % (sim, texto, fmt(px, qp)), 'aviso')
@@ -1909,6 +2071,89 @@ class Motor:
         with self.lock:
             self._guardar_vigias()
 
+    def _colchon_si_no_alcanza(self, v, avg, qty_resto):
+        """El parcial del BE si se cobro: si su ganancia no paga las comisiones estimadas, el stop sube lo justo (con tope be_colchon_pct)."""
+        v['colchon_rev'] = True                            # ya se reviso: no se repite el calculo ni el aviso
+        tope = float(self.aj.get('be_colchon_pct', 0))
+        if tope <= 0 or v.get('colchon') == 'puesto':
+            if v.get('colchon') != 'puesto':
+                v['colchon'] = 'no'
+            return
+        est = v.get('mk_be') or {}
+        cant = (est['cant'] - est.get('sin_llenar', 0)) if est.get('cant') else 0
+        px_parcial = est.get('px') or v.get('be')
+        qty0 = v.get('qty0') or est.get('qty_ini')
+        pct = pct_colchon_cobrado(avg, v['largo'], qty0, cant, px_parcial, qty_resto,
+                                  self.aj.get('com_taker_pct', 0.06), self.aj.get('com_maker_pct', 0.02), tope)
+        if pct > 0:
+            v['colchon'] = 'pendiente'
+            v['colchon_pct'] = pct
+            anotar('vigia', dict(paso='colchon_cobrado', sim=v['sim'], pct=round(pct, 4)))
+            self.log('Vigia %s: el parcial no alcanza para las comisiones; subire el stop %.2f %% mas alla de la entrada.' % (v['sim'], pct), 'aviso')
+        else:
+            v['colchon'] = 'no'
+
+    def _colchon_be(self, v, ult, avg, qty, pid):
+        """El parcial del BE no se cobro: sube el stop un poco mas alla de la entrada (be_colchon_pct) para pagar comisiones.
+        Se intenta en cada vuelta mientras el precio vaya a favor; el stop anterior nunca se quita."""
+        q = self.log
+        pct = float(v.get('colchon_pct') or self.aj.get('be_colchon_pct', 0))
+        if pct <= 0 or v.get('tp1_sl_ok') or v.get('sl_usuario'):
+            v['colchon'] = 'no'                            # apagado, o el usuario movio el stop: se respeta
+            with self.lock:
+                self._guardar_vigias()
+            return
+        qp, bp = v['qp'], v['bp']
+        s = 1 if v['largo'] else -1
+        nivel = round(avg * (1 + s * pct / 100.0), qp)
+        if (nivel - avg) * s <= 0:
+            v['colchon'] = 'no'                            # el paso de precio de la moneda es mas grande que el colchon
+            with self.lock:
+                self._guardar_vigias()
+            return
+        if (ult - nivel) * s < avg * 0.001:
+            return                                         # el precio ya se devolvio: sigue pendiente
+        if time.time() < v.get('colchon_t', 0):
+            return
+        v['colchon_nivel'] = nivel                         # antes de mandar, para que no se confunda con un cambio a mano
+        try:
+            tipo = 'MARK_PRICE' if self.aj.get('be_stop') == 'MARK_PRICE' else 'LAST_PRICE'
+
+            def poner(tp):
+                r = self.b.mover_sl(v['sim'], pid, fmt(nivel, qp), tp)
+                if isinstance(r, tuple):
+                    r = self.b.poner_sl(v['sim'], pid, fmt(nivel, qp), fmt(qty, bp), tp)
+                return r
+            try:
+                r1 = poner(tipo)
+                time.sleep(1)
+                if tipo == 'LAST_PRICE' and not self._sl_en(v['sim'], pid, nivel, qp + 1):  # qp + 1: exige el precio exacto (la entrada puede estar a un solo paso)
+                    raise RuntimeError('no quedo el stop')
+            except RuntimeError as e:
+                if tipo != 'LAST_PRICE':
+                    raise
+                q('Vigia %s: Bitunix no acepto el stop por ultimo precio (%s); uso el precio de marca.' % (v['sim'], e), 'aviso')
+                r1 = poner('MARK_PRICE')
+            time.sleep(1)
+            if not self._sl_en(v['sim'], pid, nivel, qp + 1):
+                raise RuntimeError('Bitunix no dejo el stop en %s' % fmt(nivel, qp))
+            v['be_nivel'] = nivel
+            v['colchon'] = 'puesto'
+            anotar('vigia', dict(paso='sl_colchon', sim=v['sim'], precio=nivel, respuesta=r1))
+            if v.get('colchon_pct'):
+                q('Vigia %s: el parcial no alcanzaba para las comisiones; stop en %s.' % (v['sim'], fmt(nivel, qp)), 'ok')
+            else:
+                q('Vigia %s: el parcial no se cobro; stop en %s para cubrir comisiones.' % (v['sim'], fmt(nivel, qp)), 'ok')
+        except Exception as e:
+            anotar('error', dict(paso='vigia colchon', error=str(e)))
+            v['colchon_n'] = v.get('colchon_n', 0) + 1
+            v['colchon_t'] = time.time() + 20
+            if v['colchon_n'] >= 5:
+                v['colchon'] = 'no'
+                q('Vigia %s: no pude subir el stop para cubrir comisiones (%s); queda en la entrada.' % (v['sim'], e), 'aviso')
+        with self.lock:
+            self._guardar_vigias()
+
     def _sl_en(self, sim, pid, precio, qp):
         """True si la posicion tiene un stop colocado en ese precio (lo lee de Bitunix, no confia en la respuesta)."""
         d = self.b.get('/api/v1/futures/tpsl/get_pending_orders', {'symbol': sim})
@@ -1930,6 +2175,236 @@ class Motor:
             quedan = [o['orderId'] for o in (l2 or []) if str(o.get('orderId')) in [str(i) for i in ids]]
             if quedan:
                 raise RuntimeError('Bitunix sigue mostrando %d limite(s) pendiente(s)' % len(quedan))
+
+    # ================= boton VIGILAR: el Sniper adopta una posicion abierta a mano =================
+    @staticmethod
+    def _num_escrito(t):
+        """Numero escrito por la persona: acepta coma decimal ('2,356'); con coma y punto, las comas son de miles. None si no sirve."""
+        t = str(t if t is not None else '').strip().replace(' ', '')
+        if ',' in t:
+            t = t.replace(',', '') if '.' in t else t.replace(',', '.')
+        try:
+            x = float(t)
+        except ValueError:
+            return None
+        return x if (math.isfinite(x) and x > 0) else None
+
+    def vigilar_posicion(self, d):
+        """Revisa (y con confirmar=True activa) la vigilancia del Sniper sobre una posicion abierta a mano: BE, parciales y TP1."""
+        pid = str(d.get('id', ''))
+        try:
+            pos = self.b.posiciones()
+        except Exception as e:
+            return dict(ok=False, motivo='No pude leer Bitunix: %s' % e)
+        p = next((x for x in (pos or []) if str(x.get('positionId')) == pid), None)
+        if not p:
+            return dict(ok=False, motivo='Esa posicion ya no esta abierta.')
+        sim_c = str(p.get('symbol'))
+        sim = sim_c.replace('USDT', '')
+        clave = self._clave_pos(p)
+        with self.lock:
+            v0 = self.vigias.get(clave)
+            if v0 and not v0.get('hecho'):
+                return dict(ok=False, motivo='El Sniper ya esta vigilando %s.' % sim)
+        try:
+            par = self.b.par(sim_c)
+            bp, qp = int(par.get('basePrecision') or 0), int(par.get('quotePrecision') or 0)
+            minq = float(par.get('minTradeVolume') or 0)
+            px = self.b.precio(sim_c)
+            lt = self.b.get('/api/v1/futures/tpsl/get_pending_orders', {'symbol': sim_c})
+            lt = lt.get('orderList') if isinstance(lt, dict) else lt
+            ords = [o for o in (lt or []) if str(o.get('positionId')) == pid]
+        except Exception as e:
+            return dict(ok=False, motivo='No pude leer Bitunix: %s' % e)
+        largo = str(p.get('side', '')).upper() in ('BUY', 'LONG')
+        s = 1 if largo else -1
+        qty, avg = float(p.get('qty') or 0), float(p.get('avgOpenPrice') or 0)
+        stops = []
+        for o in ords:
+            if o.get('slPrice'):
+                try:
+                    stops.append((float(o['slPrice']), float(o['slQty']) if o.get('slQty') not in (None, '') else None))
+                except (TypeError, ValueError):
+                    pass
+        tps = []
+        for o in ords:
+            if o.get('tpPrice'):
+                try:
+                    tps.append(float(o['tpPrice']))
+                except (TypeError, ValueError):
+                    pass
+        tp2 = (max(tps) if largo else min(tps)) if tps else None
+        tol_sl = 10 ** (-qp) * 1.5
+
+        def datos(sl_, tp1_):
+            return dict(id=pid, sim=sim, largo=largo, apal=str(p.get('leverage')), qty=fmt(qty, bp), avg=fmt(avg, qp), precio=fmt(px, qp),
+                        sl=fmt(sl_, qp) if sl_ else '', tp1=fmt(tp1_, qp) if tp1_ else '', tp2=fmt(tp2, qp) if tp2 else '')
+
+        def resp(caso, sl_, tp1_, lineas, avisos, error, hecho=False, mensaje=''):
+            return dict(ok=True, hecho=hecho, caso=caso, datos=datos(sl_, tp1_), lineas=lineas, avisos=avisos, error=error, mensaje=mensaje)
+
+        avisos_base = [] if self.real else ['Modo PRUEBA: no se activara nada.']
+        # ---- stop ----
+        if 'sl' not in d:
+            if not stops:
+                return resp('', None, None, [], ['Esta posicion NO tiene stop. Escriba uno.'] + avisos_base,
+                            'Escriba un stop: sin stop no la vigilo.' if d.get('confirmar') else '')
+            sl = max(stops, key=lambda t: float('inf') if t[1] is None else t[1])[0]
+        else:
+            if not str(d.get('sl') or '').strip():
+                return resp('', None, None, [], avisos_base, 'Escriba un stop: sin stop no la vigilo.')
+            sl = self._num_escrito(d.get('sl'))
+            if sl is None:
+                return resp('', None, None, [], avisos_base, 'Revise el stop.')
+        sl = round(sl, qp)
+        if (sl - px) * s >= 0:
+            return resp('', sl, None, [], avisos_base, 'Ese stop ya quedo del otro lado del precio (%s).' % miles(px, qp))
+        # ---- caso ----
+        eps = 10 ** (-qp) * 0.01
+        asegurado = (sl - round(avg, qp)) * s >= -eps
+        R = abs(avg - sl)
+        be = avg if asegurado else avg + s * R * float(self.aj['be_r'])
+        be_pasado = (not asegurado) and (px - be) * s >= 0
+        caso = 'asegurado' if asegurado else ('be_pasado' if be_pasado else 'normal')
+        avisos = []
+        # ---- TP1 ----
+        regla = bool(self.aj.get('tp1_regla', True))
+        tp1, error = None, ''
+        if 'tp1' in d:
+            if str(d.get('tp1') or '').strip():
+                tp1 = self._num_escrito(d.get('tp1'))
+                if tp1 is None:
+                    return resp(caso, sl, None, [], avisos_base, 'Revise el TP1.')
+                tp1 = round(tp1, qp)
+        else:
+            base = px if asegurado else (max(px, be) if largo else min(px, be))
+            cand = None if asegurado else avg + s * 2 * R
+            if cand is not None and (cand - base) * s > 0 and (tp2 is None or (tp2 - cand) * s > 0):
+                tp1 = round(cand, qp)
+            elif tp2 is not None and (tp2 - base) * s > 0:
+                tp1 = round((base + tp2) / 2.0, qp)
+        if not regla:
+            if asegurado:
+                error = 'La regla del TP1 esta apagada en Ajustes: no hay nada que vigilar.'
+            else:
+                if tp1:
+                    avisos.append('La regla del TP1 esta apagada en Ajustes: solo se hara el BE.')
+                tp1 = None
+        elif tp1 is None and asegurado:
+            error = 'Su stop ya protege la ganancia. Escriba un TP1 para que el Sniper tenga algo que vigilar.'
+        if tp1 and not error:
+            if (tp1 - px) * s <= 0:
+                error = 'El precio ya paso ese TP1. Ponga uno mas lejos.'
+            elif not asegurado and not be_pasado and (tp1 - be) * s <= 0:
+                error = 'El TP1 debe ir mas lejos que el BE (%s).' % miles(be, qp)
+            elif (tp1 - avg) * s <= 0:
+                error = 'El TP1 debe quedar en ganancia respecto a su entrada (%s).' % miles(avg, qp)
+            elif tp2 is not None and (tp2 - tp1) * s <= 0:
+                error = 'Su TP en Bitunix esta en %s, antes que ese TP1.' % miles(tp2, qp)
+        # ---- textos ----
+        lineas = []
+        if not stops:
+            lineas.append('Stop: lo pone en %s.' % miles(sl, qp))
+        elif all(abs(a - sl) <= tol_sl for a, _ in stops):
+            lineas.append('Stop en %s (ya lo tiene puesto).' % miles(sl, qp))
+        else:
+            ant = max(stops, key=lambda t: float('inf') if t[1] is None else t[1])[0]
+            lineas.append('Stop: lo mueve de %s a %s.' % (miles(ant, qp), miles(sl, qp)))
+        dinero = qty * abs(avg - sl)
+        lineas.append('Si salta el stop: %s$%.2f (antes de comisiones).' % ('asegura +' if asegurado else '-', dinero))
+        pct = float(self.aj['parcial_pct'])
+        cant = abajo(qty * pct / 100.0, bp)
+        sin_parcial = cant < minq or cant <= 0
+        if asegurado:
+            lineas.append('Ahora no cierra nada ni mueve su stop.')
+        elif not be_pasado:
+            lineas.append('Al llegar al BE (%s): stop a su entrada (%s)%s.' % (
+                miles(be, qp), miles(avg, qp),
+                ', sin parcial (cantidad muy pequeña)' if sin_parcial else ' y cierra %s %% (%s)' % (fmt(pct, 2), fmt(cant, bp))))
+        if tp1 and not error:
+            pct1 = float(self.aj.get('tp1_parcial_pct', 25))
+            frac = min(0.95, max(0.05, float(self.aj.get('tp1_sl_frac', 0.5))))
+            z = avg + (tp1 - avg) * frac
+            resto = qty if (asegurado or sin_parcial) else qty - cant
+            cant1 = abajo(min(qty * pct1 / 100.0, resto - minq), bp)
+            stop_txt = 'deja su stop donde esta' if (sl - z) * s >= 0 else 'stop a %s' % miles(z, qp)
+            if pct1 <= 0 or cant1 < minq or cant1 <= 0:
+                cierre = ', sin parcial (cantidad muy pequeña)'
+            else:
+                cierre = ' y cierra %s%s %% (%s)' % ('' if asegurado else 'otro ', fmt(pct1, 2), fmt(cant1, bp))
+            lineas.append('Al llegar al TP1 (%s): %s%s.' % (miles(tp1, qp), stop_txt, cierre))
+        lineas.append('El resto sigue hasta su TP (%s) o su stop.' % miles(tp2, qp) if tp2 else 'El resto sigue abierto hasta que salte el stop o usted la cierre.')
+        if be_pasado:
+            avisos.insert(0, 'OJO: el precio ya paso el BE (%s). Al confirmar, enseguida mueve el stop a su entrada (%s) %s.' % (
+                miles(be, qp), miles(avg, qp), 'y no cierra parcial (cantidad muy pequeña)' if sin_parcial else 'y cierra %s %% (%s)' % (fmt(pct, 2), fmt(cant, bp))))
+        if len({round(a, qp) for a, _ in stops}) > 1:
+            avisos.append('Tiene %d stops; todos quedaran en %s.' % (len(stops), miles(sl, qp)))
+        avisos += avisos_base
+        if not d.get('confirmar'):
+            return resp(caso, sl, tp1, lineas, avisos, error)
+        # ---- confirmar ----
+        if error:
+            return resp(caso, sl, tp1, lineas, avisos, error)
+        if d.get('visto') != caso:
+            return resp(caso, sl, tp1, lineas, ['El precio se movio mientras revisaba. Mire de nuevo y confirme.'] + avisos, error)
+        if not self.real:
+            self.log('PRUEBA: vigilar %s (%s), stop %s' % (sim, caso, fmt(sl, qp)), 'aviso')
+            return resp(caso, sl, tp1, lineas, avisos, '', True, 'Modo PRUEBA: no se activo nada.')
+        if not self._vigilando_ya.acquire(blocking=False):
+            return dict(ok=False, motivo='Espere unos segundos.')
+        try:
+            if self._cerrando.locked():
+                return dict(ok=False, motivo='Se estan cerrando las posiciones.')
+            try:
+                tocado = False
+                if not stops:
+                    r = self.b.poner_sl(sim_c, pid, fmt(sl, qp), fmt(qty, bp), 'MARK_PRICE')
+                    tocado = True
+                elif not all(abs(a - sl) <= tol_sl for a, _ in stops):
+                    r = self.b.mover_sl(sim_c, pid, fmt(sl, qp), 'MARK_PRICE')
+                    if isinstance(r, tuple):
+                        raise RuntimeError(r[1])
+                    tocado = True
+                else:
+                    r = None
+                if tocado:
+                    anotar('vigia', dict(paso='vigila_manual_stop', sim=sim_c, precio=sl, respuesta=r))
+                    for i in range(4):
+                        time.sleep(1)
+                        if self._sl_en(sim_c, pid, sl, qp):
+                            break
+                    else:
+                        raise RuntimeError('Bitunix no dejo el stop en %s' % fmt(sl, qp))
+                if stops and all(q_ is not None for _, q_ in stops):
+                    falta = abajo(qty - sum(q_ for _, q_ in stops), bp)
+                    if sum(q_ for _, q_ in stops) < qty * 0.98 and falta >= minq:
+                        r2 = self.b.poner_sl(sim_c, pid, fmt(sl, qp), fmt(falta, bp), 'MARK_PRICE')
+                        anotar('vigia', dict(paso='vigila_manual_cobertura', sim=sim_c, precio=sl, qty=falta, respuesta=r2))
+                        for i in range(4):
+                            time.sleep(1)
+                            if self._sl_en(sim_c, pid, sl, qp):
+                                break
+                        else:
+                            raise RuntimeError('Bitunix no dejo el stop de la parte que faltaba en %s' % fmt(sl, qp))
+            except Exception as e:
+                anotar('error', dict(paso='vigilar_manual', sim=sim_c, error=str(e)))
+                self.log('No pude dejar el stop de %s en %s: %s' % (sim, fmt(sl, qp), e), 'mal')
+                return dict(ok=False, motivo='No pude dejar el stop en %s: %s. No active la vigilancia. Revise su stop en Bitunix.' % (miles(sl, qp), e))
+            nv = dict(sim=sim_c, largo=largo, sl=sl, t=time.time(), bp=bp, qp=qp, tf='', minq=minq, auto=False, manual=True, pid=pid,
+                      vista=True, avg=avg, qty=qty, be=sl if asegurado else be, ult=px)      # ya se vio abierta: si se cierra enseguida, termina
+            if tp1:
+                nv.update(tp1=tp1, tp2=tp2)
+            if asegurado:
+                nv.update(be_fijo=sl, be_nivel=sl, sl_ok=True, parcial_ok=True, limites_ok=True, be_hecho=True, qty0=qty, sl_usuario=sl)
+            with self.lock:
+                self.vigias[clave] = nv
+                self._guardar_vigias()
+            anotar('vigia', dict(paso='vigila_manual', sim=sim_c, caso=caso, sl=sl, tp1=tp1, tp2=tp2))
+            self.log('Vigilante activado para %s (abierta a mano): stop %s, TP1 %s, caso %s.' % (sim, fmt(sl, qp), fmt(tp1, qp) if tp1 else 'sin TP1', caso), 'ok')
+            self.refrescar()
+            return resp(caso, sl, tp1, lineas, avisos, '', True, 'El Sniper ya vigila %s.' % sim)
+        finally:
+            self._vigilando_ya.release()
 
     # ================= cerrar posicion =================
     def _cuerpo_cierre(self, p):
@@ -2407,6 +2882,8 @@ def _manejador(motor, autorizado, movil=False, movil_ctl=None):
                     out = motor.fuego(d.get('id', ''))
                 elif r == '/vigia/parar':
                     out = motor.parar_vigia(d.get('clave', ''))
+                elif r == '/posicion/vigilar':
+                    out = motor.vigilar_posicion(d)
                 elif r == '/posicion/cerrar':
                     out = motor.cerrar_posicion(d.get('id', ''))
                 elif r == '/posiciones/cerrar_todas':

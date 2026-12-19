@@ -305,13 +305,15 @@ class Interruptor extends StatelessWidget {
 
 /// Campo de texto oscuro y redondeado.
 class Campo extends StatelessWidget {
-  const Campo(this.controller, {super.key, this.ancho, this.oculto = false, this.alDerecha = false, this.pista, this.onSubmitted});
+  const Campo(this.controller, {super.key, this.ancho, this.oculto = false, this.alDerecha = false, this.pista, this.onSubmitted, this.onChanged, this.keyboardType});
   final TextEditingController controller;
   final double? ancho;
   final bool oculto;
   final bool alDerecha;
   final String? pista;
   final ValueChanged<String>? onSubmitted;
+  final ValueChanged<String>? onChanged;
+  final TextInputType? keyboardType;
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -324,6 +326,8 @@ class Campo extends StatelessWidget {
           style: st(13),
           cursorColor: C.azul,
           onSubmitted: onSubmitted,
+          onChanged: onChanged,
+          keyboardType: keyboardType,
           decoration: InputDecoration(
             isDense: true,
             hintText: pista,

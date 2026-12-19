@@ -17,6 +17,17 @@ Vaya a **[Releases](../../releases)** y descargue el paquete de su sistema:
 Necesita TradingView Desktop con el EZ SNIPER en el grafico y una clave de API de Bitunix **solo de trading (sin retiros)**.
 El programa **siempre arranca en modo PRUEBA**; el modo REAL se enciende a mano.
 
+## Novedades de la 2.8
+
+- **Vigilar una operacion abierta a mano**: el Sniper la adopta con su stop, BE, parciales y TP1. Antes le explica que va a hacer
+  y pide confirmar. En la PC y en el telefono.
+- **No entra si el grafico y Bitunix no coinciden** (mas de 1 % de diferencia en el precio).
+- **Colchon del BE**: si el parcial no se pudo cobrar, o lo cobrado no alcanza para las comisiones, el stop sube un poco
+  mas alla de la entrada (hasta 0.15 %) para ayudar a pagarlas.
+- Las señales del escaner duran lo que dure su operacion, no unos minutos.
+
+La app del telefono 2.8 necesita el Sniper 2.8 en la PC: actualice los dos.
+
 ## Novedades de la 2.7
 
 - **Cerrar todas las posiciones** con un solo boton, en la PC y en el telefono (pide confirmar antes).

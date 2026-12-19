@@ -2,8 +2,8 @@
 // (la misma conexion que usa la app), lee sus tablas y borra la sesion. No toca el grafico ni el diseño del usuario.
 // Usa exactamente los ajustes del EZ SNIPER que estan en el grafico abierto.
 (() => {
-  if (window.__ezEsc && window.__ezEsc.version === 8) return 'ya';
-  const E = { version: 8, n: 0, activas: 0, logs: new Set(), capT: 0 };
+  if (window.__ezEsc && window.__ezEsc.version === 9) return 'ya';
+  const E = { version: 9, n: 0, activas: 0, logs: new Set(), capT: 0 };
 
   function indicador() {
     const m = window.TradingViewApi._activeChartWidgetWV.value()._chartWidget.model().model();
@@ -20,6 +20,7 @@
     const celdas = new Map();
     const etiquetas = new Map();      // etiquetas del grafico (Long 2/3, Short 3/3...), con su x comprimida
     const tiempos = new Map();        // indice de vela -> hora (segundos) de apertura
+    const barras = new Map();         // indice de vela -> [hora, high, low, close] (la misma barra se actualiza: gana la ultima)
     let indices = [];                 // x comprimida -> indice real de vela (lo manda TradingView junto a los dibujos)
     let completo = false, graficos = 0, error = null, quieto = null, fin = false;
     E.activas++;
@@ -42,7 +43,9 @@
       });
       let ultima = 0;
       tiempos.forEach(h => { if (h > ultima) ultima = h; });
-      ok({ sim: simbolo, res: res, motivo: motivo, error: error, completo: completo, filas: filas, senales: senales, ultima: ultima });
+      // ultimas 60 barras de la serie, ordenadas por hora: [hora_s, high, low, close]
+      const velasOut = Array.from(barras.values()).sort((a, b) => a[0] - b[0]).slice(-60);
+      ok({ sim: simbolo, res: res, motivo: motivo, error: error, completo: completo, filas: filas, senales: senales, ultima: ultima, velas: velasOut });
     };
     const tope = setTimeout(() => cerrar('tiempo'), espera || 30000);
     const alEstudio = (msg) => {
@@ -75,7 +78,7 @@
       });
       api.createSeries(S, 'sds_1', 's1', 'sds_sym_1', String(res), velas || 300, null, (m) => {
         if (m && m.method === 'series_error') { error = 'serie'; cerrar('error'); }
-        if (m && m.method === 'data_update' && m.params && m.params.plots) for (const b of m.params.plots) tiempos.set(b.index, b.value[0]);
+        if (m && m.method === 'data_update' && m.params && m.params.plots) for (const b of m.params.plots) { tiempos.set(b.index, b.value[0]); barras.set(b.index, [b.value[0], b.value[2], b.value[3], b.value[4]]); }
       });
       const creado = api.createStudy(S, 'st1', 'st1', 'sds_1', t._studyName.value(), t._inputs, alEstudio, t._studySpec());
       if (!creado) { error = 'limite_estudios'; cerrar('error'); }

@@ -3,6 +3,9 @@ import 'package:window_manager/window_manager.dart';
 
 import 'estado.dart';
 
+/// Tiempo que lleva una señal: '45m', '3h' o '2d' (una señal vive lo que dure su operacion, puede pasar de una hora).
+String haceCuanto(int min) => min < 60 ? '${min}m' : (min < 48 * 60 ? '${min ~/ 60}h' : '${min ~/ 1440}d');
+
 /// Cerrar: solo la ventana (el motor sigue vigilando y hablando) o apagar todo (silencio total).
 void preguntarCierre(SniperEstado s) {
   if (!s.conectado) {
@@ -41,6 +44,9 @@ void cerrarPosicion(SniperEstado s, Map p) {
     },
   }));
 }
+
+/// Vigilar una posicion abierta a mano: abre la hoja donde el Sniper explica que va a hacer (BE, parciales y TP1).
+void vigilarPosicion(SniperEstado s, Map p) => s.abrir(Hoja('vigilar', {'id': p['id'], 'sim': p['sim']}));
 
 void cerrarTodas(SniperEstado s) {
   final pos = (s.e?['posiciones'] as List?) ?? const [];

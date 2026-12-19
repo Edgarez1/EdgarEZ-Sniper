@@ -818,7 +818,7 @@ class _TarjetaSenal extends StatelessWidget {
           ]),
         ),
         Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Text(min == 0 ? 'AHORA' : 'HACE ${min}M', style: orb(8.5, color: nueva ? N.ambar : N.tenue, esp: 1.2)),
+          Text(min == 0 ? 'AHORA' : 'HACE ${haceCuanto(min).toUpperCase()}', style: orb(8.5, color: nueva ? N.ambar : N.tenue, esp: 1.2)),
           const SizedBox(height: 8),
           Text('APUNTAR ›', style: orb(9, color: c, esp: 1.4)),
         ]),
@@ -940,6 +940,10 @@ class _TarjetaPosicion extends StatelessWidget {
             const Spacer(),
           _Pulsable(onTap: () => s.verEnGrafico('${p['par'] ?? '${p['sim']}USDT'}', '${p['tf'] ?? ''}'), child: _Insignia('GRAFICO', N.cian, size: 8.5)),
           const SizedBox(width: 8),
+          if (p['puede_vigilar'] == true) ...[
+            _Pulsable(onTap: () => vigilarPosicion(s, p), child: _Insignia('VIGILAR', N.cian, size: 8.5)),
+            const SizedBox(width: 8),
+          ],
           _Pulsable(onTap: _cerrar, child: _Insignia('CERRAR', N.rojo, relleno: true, size: 8.5)),
         ]),
       ]),

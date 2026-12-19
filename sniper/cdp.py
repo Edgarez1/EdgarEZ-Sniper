@@ -148,7 +148,9 @@ JS_PLAN = """(() => {
     }
     if (voto) tend = voto > 0 ? 'LONG' : 'SHORT';
   } catch (e) {}
-  return JSON.stringify({sim: sim, res: res, tend: tend, filas: filas, celdas: completas});
+  let px = null;
+  try { px = ms.bars().last().value[4]; } catch (e) {}
+  return JSON.stringify({sim: sim, res: res, tend: tend, px: px, filas: filas, celdas: completas});
 })()"""
 
 
@@ -252,7 +254,15 @@ def parsear_plan(d):
     capital_panel = _num(tab.get((rg, 1))) if rg is not None else None
     if not ents or sl is None or not ma:
         raise ValueError('El panel no muestra las entradas, el SL o el apalancamiento (revise que "Activar DCA" este encendido).')
-    sim = (d.get('sim') or '').split(':')[-1].replace('.P', '')
+    sim_tv = (d.get('sim') or '').split(':')[-1]
+    sim = sim_tv.replace('.P', '')
+    px_tv = None
+    try:
+        px_tv = float(d.get('px'))
+        if not (px_tv > 0 and px_tv != float('inf')):
+            px_tv = None
+    except (TypeError, ValueError):
+        px_tv = None
     # oro, plata, cobre y acciones se grafican con otro nombre (GOLD, XAUUSD, XCUUSD, AAPL...); en Bitunix son XAUUSDT, COPPERUSDT, AAPLUSDT...
     sim = ALIAS.get(sim, sim)
     if not sim:
@@ -264,7 +274,7 @@ def parsear_plan(d):
     lineas = [' │ '.join(f[k] for k in sorted(f)) for _, f in sorted(por_fila.items())]
     return dict(sim=sim, tf=nombre_tf(d.get('res')), largo=lado == 'LONG', pts=pts, apal=int(ma.group(1)), ents=ents, marcas=marcas,
                 sl=sl, tp1=tp1, tp2=tp2, riesgo_panel=riesgo_panel, margen_panel=margen_panel, capital_panel=capital_panel, panel=lineas,
-                panel_celdas=celdas_del_panel(d, tabla_id))
+                panel_celdas=celdas_del_panel(d, tabla_id), sim_tv=sim_tv, px_tv=px_tv)
 
 
 # Ajustes que tiene el EZ SNIPER en el grafico (los que usted cambia en el cuadro de configuracion del indicador): id -> [nombre, grupo, valor]
@@ -384,7 +394,11 @@ def r_total_estadisticas(d):
 def datos_de_escaner(r):
     """Convierte lo que devuelve el escaner al mismo formato que JS_PLAN, para usar parsear_plan."""
     filas = r.get('filas') or []
-    return dict(sim=(r.get('sim') or '').split(':')[-1], res=r.get('res'),
+    try:
+        px = r.get('velas')[-1][3]
+    except Exception:
+        px = None
+    return dict(sim=(r.get('sim') or '').split(':')[-1], res=r.get('res'), px=px,
                 filas=[[f[0], f[1], f[2], f[3]] for f in filas],
                 celdas=[dict(t=f[0], r=f[1], c=f[2], x=f[3], fg=f[4], bg=f[5] if len(f) > 5 else None,
                              sp=f[6] if len(f) > 6 else 1, al=f[7] if len(f) > 7 else 'left') for f in filas])

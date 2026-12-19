@@ -122,8 +122,14 @@ class Bitunix:
                 return ('modify_fallo', 'la posicion no tiene stop')
             res = []
             for o in sls:
-                res.append(self.post('/api/v1/futures/tpsl/modify_order', {
-                    'orderId': str(o['id']), 'slPrice': str(precio), 'slStopType': tipo, 'slQty': str(o['slQty'])}))
+                cuerpo = {'orderId': str(o['id']), 'slPrice': str(precio), 'slStopType': tipo}
+                if o.get('slQty') is not None:
+                    cuerpo['slQty'] = str(o['slQty'])
+                if o.get('tpPrice'):                       # TP y SL pegados en la misma orden (tipico de lo puesto a mano): se conserva el TP
+                    for c in ('tpPrice', 'tpStopType', 'tpOrderType', 'tpOrderPrice', 'tpQty'):
+                        if o.get(c) not in (None, ''):
+                            cuerpo[c] = str(o[c])
+                res.append(self.post('/api/v1/futures/tpsl/modify_order', cuerpo))
             return res
         except RuntimeError as e:
             return ('modify_fallo', str(e))

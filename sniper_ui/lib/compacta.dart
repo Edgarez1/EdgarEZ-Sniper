@@ -259,7 +259,7 @@ class _VentanaCompactaState extends State<VentanaCompacta> with TickerProviderSt
                     height: 5,
                     decoration: BoxDecoration(shape: BoxShape.circle, color: i < pts ? c : Colors.transparent, border: Border.all(color: c.withValues(alpha: 0.8))),
                   ),
-                SizedBox(width: 34, child: Text(min == 0 ? 'ahora' : '${min}m', textAlign: TextAlign.right, style: inter(9, color: x['nueva'] == true ? N.ambar : N.tenue))),
+                SizedBox(width: 34, child: Text(min == 0 ? 'ahora' : haceCuanto(min), textAlign: TextAlign.right, style: inter(9, color: x['nueva'] == true ? N.ambar : N.tenue))),
               ]),
               acento: c,
               padding: const EdgeInsets.fromLTRB(8, 6, 8, 6)),
@@ -346,6 +346,7 @@ class _VentanaCompactaState extends State<VentanaCompacta> with TickerProviderSt
               Expanded(
                 child: Text(riesgo == null ? '' : '${riesgo[0]}', overflow: TextOverflow.ellipsis, style: inter(9, color: riesgo == null ? N.suave : _tono('${riesgo[1]}'))),
               ),
+              if (p['puede_vigilar'] == true) ...[_enlace('vigilar', () => vigilarPosicion(s, p), color: N.cian), const SizedBox(width: 8)],
               _enlace('cerrar', () => cerrarPosicion(s, p), color: N.rojo),
             ]),
           ]),

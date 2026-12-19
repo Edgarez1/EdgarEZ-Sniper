@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'acciones.dart' show haceCuanto, vigilarPosicion;
 import 'estado.dart';
 import 'plataforma.dart';
 import 'tema.dart';
@@ -254,6 +255,7 @@ class PanelPrincipal extends StatelessWidget {
             Expanded(child: Text('${p['info']}', overflow: TextOverflow.ellipsis, style: st(11, color: C.suave))),
             Text((p['pct'] as List)[0] as String, style: st(11, color: tono((p['pct'] as List)[1] as String))),
             const SizedBox(width: 10),
+            if (p['puede_vigilar'] == true) ...[Enlace('vigilar', size: 11.5, onTap: () => vigilarPosicion(s, p)), const SizedBox(width: 10)],
             Enlace('cerrar', color: C.rojo, size: 11.5, onTap: () => _cerrar(p)),
           ]),
           if (p['riesgo'] != null) ...[
@@ -414,7 +416,7 @@ class _FilaSenalState extends State<_FilaSenal> {
             const SizedBox(width: 3),
             Chip2('${largo ? 'L' : 'S'} ${x['pts']}/3', c, size: 10),
             const SizedBox(width: 5),
-            Text(min == 0 ? 'ahora' : '${min}m', style: st(10, color: x['nueva'] == true ? C.ambar : C.tenue)),
+            Text(min == 0 ? 'ahora' : haceCuanto(min), style: st(10, color: x['nueva'] == true ? C.ambar : C.tenue)),
           ]),
         ),
       ),

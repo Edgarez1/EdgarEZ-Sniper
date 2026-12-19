@@ -10,7 +10,7 @@ import 'tema.dart';
 
 class Hoja {
   Hoja(this.tipo, [this.datos = const {}]);
-  final String tipo; // confirmar | resultado | ajustes | manual | aviso | pregunta | tv
+  final String tipo; // confirmar | resultado | ajustes | manual | aviso | pregunta | tv | senal | vigilar
   final Map<String, dynamic> datos;
 }
 

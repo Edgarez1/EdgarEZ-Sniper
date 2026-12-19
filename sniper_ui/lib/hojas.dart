@@ -473,6 +473,195 @@ class PreguntaHoja extends StatelessWidget {
       );
 }
 
+/// Vigilar una posicion abierta a mano: el motor lee Bitunix, dice que va a hacer el Sniper (BE, parciales, TP1) y solo al confirmar lo activa.
+class VigilarHoja extends StatefulWidget {
+  const VigilarHoja(this.s, this.d, {super.key});
+  final SniperEstado s;
+  final Map<String, dynamic> d;
+  @override
+  State<VigilarHoja> createState() => _VigilarHojaState();
+}
+
+class _VigilarHojaState extends State<VigilarHoja> {
+  final _sl = TextEditingController();
+  final _tp = TextEditingController();
+  Timer? _t;
+  int _seq = 0; // cada peticion nueva invalida las anteriores
+  bool _tocoSl = false, _tocoTp = false; // solo cuenta lo que escribe el usuario, no lo que pone el codigo
+  bool _leyendo = true;
+  bool _enviando = false;
+  bool _abierta = false; // ya llego la primera respuesta
+  bool _ok = false;
+  String _vistoSl = '', _vistoTp = '';
+  String _caso = '';
+  Map _datos = const {};
+  List<String> _lineas = const [], _avisos = const [];
+  String _error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _pedir(primera: true);
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    _sl.dispose();
+    _tp.dispose();
+    super.dispose();
+  }
+
+  String _txt(Object? v) => v == null ? '' : (v is num && v == v.truncate() ? '${v.toInt()}' : '$v');
+  List<String> _lista(Object? v) => [for (final x in (v as List? ?? const [])) '$x'];
+
+  void _escribio(bool sl) {
+    _t?.cancel();
+    _seq++; // lo que venga en camino ya no corresponde a lo escrito
+    setState(() {
+      if (sl) {
+        _tocoSl = true;
+      } else {
+        _tocoTp = true;
+      }
+    });
+    _t = Timer(const Duration(milliseconds: 500), _pedir);
+  }
+
+  Future<void> _pedir({bool primera = false}) async {
+    final n = ++_seq;
+    final sl = _sl.text, tp = _tp.text;
+    if (!primera) setState(() => _leyendo = true);
+    final r = await widget.s.post('/posicion/vigilar', {
+      'id': widget.d['id'],
+      if (_tocoSl || sl.isNotEmpty) 'sl': sl,
+      if (_tocoTp) 'tp1': tp,
+    });
+    if (!mounted || n != _seq) return; // cerrada o respuesta vieja
+    if (r['ok'] != true && !_abierta) {
+      widget.s.aviso('Vigilar', '${r['motivo'] ?? 'No pude leer la operacion.'}');
+      return;
+    }
+    setState(() {
+      _leyendo = false;
+      _aplicar(r);
+    });
+  }
+
+  /// Guarda lo que contesto el motor y rellena los campos que el usuario no ha tocado.
+  void _aplicar(Map r) {
+    if (r['ok'] != true) {
+      _ok = false;
+      _error = '${r['motivo'] ?? 'No pude leer la operacion.'}';
+      _lineas = const [];
+      _avisos = const [];
+    } else {
+      _abierta = true;
+      _ok = true;
+      _caso = '${r['caso'] ?? ''}';
+      _datos = (r['datos'] as Map?) ?? const {};
+      _lineas = _lista(r['lineas']);
+      _avisos = _lista(r['avisos']);
+      _error = '${r['error'] ?? ''}';
+      if (!_tocoSl) _sl.text = _txt(_datos['sl']);
+      if (!_tocoTp) _tp.text = _txt(_datos['tp1']);
+    }
+    _vistoSl = _sl.text;
+    _vistoTp = _tp.text;
+  }
+
+  bool get _puede => _ok && !_leyendo && !_enviando && !(_t?.isActive ?? false) && _error.isEmpty && _lineas.isNotEmpty && _sl.text == _vistoSl && _tp.text == _vistoTp;
+
+  Future<void> _vigilar() async {
+    _t?.cancel();
+    _seq++;
+    setState(() => _enviando = true);
+    final r = await widget.s.post('/posicion/vigilar', {'id': widget.d['id'], 'sl': _sl.text, 'tp1': _tp.text, 'confirmar': true, 'visto': _caso});
+    // el resultado de confirmar se avisa siempre, aunque ya hayan cerrado la hoja
+    if (r['ok'] != true) {
+      widget.s.aviso('Vigilar', '${r['motivo'] ?? 'No pude activar la vigilancia.'}');
+    } else if (r['hecho'] == true) {
+      widget.s.aviso('Vigilar', '${r['mensaje'] ?? 'Listo: el Sniper vigila esta operacion.'}');
+    } else if (mounted) {
+      setState(() {
+        _enviando = false;
+        _leyendo = false;
+        _aplicar(r);
+      });
+    }
+  }
+
+  Widget _campo(String rotulo, TextEditingController c, bool sl, {String? pista}) => Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(rotulo, style: st(11.5, color: C.suave)),
+          const SizedBox(height: 4),
+          Campo(c, pista: pista, keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (_) => _escribio(sl)),
+        ]),
+      );
+
+  Widget _linea(IconData i, String t, Color c) => Padding(
+        padding: const EdgeInsets.only(bottom: 5),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(i, size: 15, color: c),
+          const SizedBox(width: 6),
+          Expanded(child: Text(t, style: st(12, color: c, alto: 1.35))),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    final dt = _datos;
+    final cab = dt.isEmpty
+        ? '${widget.d['sim'] ?? ''}'
+        : '${dt['sim'] ?? widget.d['sim']} · ${dt['largo'] == true ? 'LONG' : 'SHORT'} ${_txt(dt['apal'])}x · ${_txt(dt['qty'])} a ${_txt(dt['avg'])} · precio ${_txt(dt['precio'])}';
+    final tp2 = _txt(dt['tp2']);
+    return MarcoHoja(
+      s: s,
+      titulo: 'Vigilar operacion',
+      pie: Row(children: [
+        Expanded(child: Boton('Cancelar', onTap: () => s.abrir(null))),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Boton('Vigilar', onTap: _puede ? _vigilar : null, cargando: _enviando, color: C.azulBtn, colorTexto: Colors.white, brillo: true),
+        ),
+      ]),
+      child: Padding(
+        padding: const EdgeInsets.only(top: 4, bottom: 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Tarjeta(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(cab, style: st(13, peso: FontWeight.w700)),
+              if (tp2.isNotEmpty) ...[const SizedBox(height: 4), Text('TP en Bitunix: $tp2', style: st(11.5, color: C.suave))],
+              const SizedBox(height: 8),
+              Text('El Sniper cuida esta operacion igual que las suyas: BE, parciales y TP1.', style: st(12, color: C.suave, alto: 1.35)),
+            ]),
+          ),
+          const SizedBox(height: 12),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _campo('Stop loss', _sl, true),
+            const SizedBox(width: 10),
+            _campo('TP1 (opcional)', _tp, false, pista: 'sin TP1'),
+          ]),
+          titulo('Que va a hacer'),
+          if (_leyendo)
+            Row(children: [
+              const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: C.azul)),
+              const SizedBox(width: 8),
+              Text('Leyendo Bitunix...', style: st(12, color: C.suave)),
+            ])
+          else ...[
+            for (final a in _avisos) _linea(Icons.warning_amber_rounded, a, C.ambar),
+            if (_error.isNotEmpty) _linea(Icons.cancel, _error, C.rojo),
+            for (final l in _lineas) _linea(Icons.check_rounded, l, C.texto),
+          ],
+        ]),
+      ),
+    );
+  }
+}
+
 /// Señal nueva del escaner: moneda, lado, temporalidad y puntos, con Apuntar y Ver en grafico.
 class SenalHoja extends StatelessWidget {
   const SenalHoja(this.s, this.d, {super.key});
@@ -1294,6 +1483,8 @@ Widget hojaPara(SniperEstado s) {
       return ManualHoja(s);
     case 'pregunta':
       return PreguntaHoja(s, h.datos);
+    case 'vigilar':
+      return VigilarHoja(s, h.datos, key: ValueKey('v${h.datos['id']}'));
     case 'tv':
       return TvHoja(s);
     case 'senal':
