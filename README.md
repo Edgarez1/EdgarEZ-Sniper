@@ -17,6 +17,15 @@ Vaya a **[Releases](../../releases)** y descargue el paquete de su sistema:
 Necesita TradingView Desktop con el EZ SNIPER en el grafico y una clave de API de Bitunix **solo de trading (sin retiros)**.
 El programa **siempre arranca en modo PRUEBA**; el modo REAL se enciende a mano.
 
+## Novedades de la 2.9
+
+- **Grafico de velas en el telefono**: "Confirmar entrada" muestra las velas de Bitunix con las entradas, el stop, los TP
+  y el precio actual, en lugar de la tabla del indicador. La ultima vela se mueve en vivo. Con botones de temporalidad, de 1 minuto a 1 dia.
+- **Ver en grande**: el grafico a pantalla completa, con letra grande y zoom (botones + y -, dos dedos o dos toques).
+- En la PC la pantalla no cambia.
+
+Para ver el grafico, actualice los dos: el Sniper de la PC y la app del telefono.
+
 ## Novedades de la 2.8
 
 - **Vigilar una operacion abierta a mano**: el Sniper la adopta con su stop, BE, parciales y TP1. Antes le explica que va a hacer

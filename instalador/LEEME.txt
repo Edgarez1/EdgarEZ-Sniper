@@ -32,6 +32,8 @@ EL RADAR
 SUS MONEDAS
 - El Sniper sigue sus listas de TradingView: lo que agrega a cualquiera de ellas entra solo en unos 5 minutos, si Bitunix
   la deja operar por API; lo que quita de todas sale en 5 a 10 minutos. Lo avisa en Actividad.
+- El plan (entradas, stop y TP) se calcula con la casa que tenga la moneda en su lista, pero la orden se ejecuta en Bitunix.
+  Si los niveles no le cuadran, agregue a su lista la moneda de Bitunix (BITUNIX:...) y despues quite la de la otra casa.
 - El automatico solo entra en las monedas que usted marca en Ajustes: una moneda nueva nunca se marca sola.
 - Una moneda con operacion abierta no sale hasta que cierre. Si de golpe faltan mas de la mitad de las monedas, no quita ninguna.
 
@@ -75,6 +77,14 @@ La conexion va por Tailscale (red privada y cifrada, gratis): funciona desde cua
    Asi le llegan los avisos (señales, entradas, BE, parciales y cierres) aunque la app este cerrada.
 - Desde el telefono no se pueden ver ni cambiar las claves ni apagar el motor: eso solo se hace en la PC.
 - Si pierde el telefono: en la PC pulse "Desvincular telefonos (llave nueva)" y el telefono viejo queda sin acceso.
+
+EL GRAFICO EN EL TELEFONO
+- En el telefono, "Confirmar entrada" muestra las velas de Bitunix con sus entradas (E1, E2, E3), el stop, los TP y el precio actual.
+  La ultima vela se mueve en vivo, cada segundo. Le dice si el precio esta arriba, al medio o abajo de las velas cargadas.
+- Los botones de abajo del grafico cambian la temporalidad (de 1m a 1 dia); no cambian su plan.
+- "VER EN GRANDE" (o tocar el grafico) lo abre a pantalla completa con letra grande. Ahi se acerca con + y -, con dos dedos
+  o con dos toques. Se sale con la X o con el boton de atras. En esa pantalla no hay FUEGO.
+- Un nivel que queda muy lejos se pega al borde con una flecha.
 
 ACTUALIZAR
 - Descomprima la version nueva y vuelva a ejecutar Instalar.cmd. Sus claves, ajustes y vigilancias se conservan.

@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlparse
 AQUI = Path(__file__).parent
 sys.path.insert(0, str(AQUI))
 import cdp, claves, servidor, sistema   # noqa: E402
-from bitunix import Bitunix            # noqa: E402
+from bitunix import Bitunix, _hora_ms  # noqa: E402
 
 VERSION = '2.0'
 PUERTO = 8790
@@ -49,6 +49,9 @@ TFS_SNIPER = ['1m', '3m', '5m', '15m', '1h', '4h', '8h', '1d']
 TF_RES = {'1m': '1', '3m': '3', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '2h': '120', '4h': '240', '8h': '480',
           '1d': 'D', '1D': 'D'}
 TF_MIN = {'1m': 1, '3m': 3, '5m': 5, '15m': 15, '30m': 30, '1h': 60, '2h': 120, '4h': 240, '8h': 480, '1d': 1440}
+# grafico del telefono: con que velas mas finas (de mayor a menor) se arma la vela que todavia no cierra
+VELAS_PIEZAS = {'1m': (), '3m': ('1m',), '5m': ('1m',), '15m': ('1m',), '30m': ('15m', '1m'), '1h': ('15m', '1m'), '2h': ('15m', '1m'),
+                '4h': ('15m', '1m'), '8h': ('15m', '1m'), '1d': ('1h', '15m', '1m')}
 ESC_HEAP_MAX_MB = 2500     # red de seguridad: si aun asi la pestaña del grafico pasa de esta memoria JS (limite de TradingView: 4096), se recarga
 VIGIA_CADA_S = 1.0         # el vigilante mira posiciones y precio cada segundo (un toque del BE que vuelve atras no se escapa)
 MANUAL_CADA_S = 10         # cada cuanto revisa si usted toco la operacion a mano en Bitunix
@@ -175,6 +178,10 @@ class Motor:
         self.arranque = secrets.token_hex(4)
         self._pos_previas, self._vig_previas = None, {}
         self.planes, self.resultados = {}, {}
+        # grafico de 'Confirmar entrada': velas cerradas, precio en vivo y extremos vistos (horas de Bitunix, en ms)
+        self._velas_cache = {}              # (moneda, tf) -> (hora del ultimo pedido, velas cerradas)
+        self._vivo_cache = {}               # moneda -> (hora, precio)
+        self._extremos = {}                 # moneda -> {minuto: (maximo, minimo)} de los ultimos 3 minutos
         self.vistos = None
         self._ajustes_tac = None
         self._ip, self._ip_t = None, 0
@@ -1405,10 +1412,125 @@ class Motor:
         pct = 100 * pl['riesgo'] / self.disponible if self.disponible else 0
         nota = ('%.1f %% del saldo' % pct if self.disponible else '') + (' · panel $%.2f' % (pl['rp'] * (d['margen'] / d['total_alerta'] if d['total_alerta'] else 1)) if pl.get('rp') else '')
         resumen.append(('Riesgo si salta el SL', '-$%.2f' % pl['riesgo'], 'down', nota))
+        # niveles solo para dibujar el grafico (no cambian ningun calculo)
+        lineas = [dict(n='E%d' % f['n'], px=float(f['px']), tono='info') for f in pl['filas']]
+        lineas.append(dict(n='SL', px=float(d['sl']), tono='down'))
+        if d.get('tp1'):
+            lineas.append(dict(n='TP1', px=float(d['tp1']), tono='up'))
+        if d.get('tp2'):
+            lineas.append(dict(n='TP2' if d.get('tp1') else 'TP', px=float(d['tp2']), tono='up'))
         return dict(id=pid, sim=d['sim'], largo=d['largo'], apal=d['apal'], tf=d.get('tf', ''), pts=d.get('pts'),
+                    niveles=dict(dec=qp, lineas=lineas),
                     ultimo=miles(d['ultimo'], qp), margen=round(d['margen'], 2), panel=d.get('panel_celdas') or [],
                     filas=filas, resumen=[dict(etiqueta=a, valor=b, tono=c, nota=n) for a, b, c, n in resumen],
                     avisos=pl['av'], errores=pl['err'], ok=not pl['err'], real=self.real)
+
+    def _velas_cerradas(self, sim, tf, limite=70):
+        """Velas CERRADAS de Bitunix [t_ms, o, h, l, c], de vieja a nueva (su kline no manda la que esta en curso).
+        Solo se vuelven a pedir cuando ya deberia haber una nueva. Guarda 70 y devuelve las [limite] ultimas."""
+        clave, paso, ahora = (sim, tf), TF_MIN[tf] * 60000, _hora_ms()
+        with self.lock:
+            pedido, velas = self._velas_cache.get(clave, (0, None))
+            if velas and (ahora < velas[-1][0] + 2 * paso or ahora - pedido < 2000):
+                return velas[-limite:]
+            if velas:
+                self._velas_cache[clave] = (ahora, velas)          # quien llegue mientras tanto usa la guardada
+        try:  # la peticion va sin el lock: no debe frenar al vigilante
+            datos = Bitunix.publico('/api/v1/futures/market/kline', {'symbol': sim, 'interval': tf, 'limit': 70})
+            nuevas = sorted(([int(float(v['time'])), float(v['open']), float(v['high']), float(v['low']), float(v['close'])] for v in datos),
+                            key=lambda v: v[0])
+            if not nuevas:
+                raise RuntimeError('no llego ninguna vela')
+        except Exception:
+            if velas and _hora_ms() - (velas[-1][0] + 2 * paso) <= 120000:
+                return velas[-limite:]
+            raise
+        with self.lock:
+            actual = self._velas_cache.get(clave, (0, None))[1]
+            if actual and actual[-1][0] > nuevas[-1][0]:          # otra peticion ya trajo algo mas nuevo
+                nuevas = actual
+            if clave not in self._velas_cache and len(self._velas_cache) >= 40:
+                self._velas_cache.clear()
+            self._velas_cache[clave] = (ahora, nuevas)
+        return nuevas[-limite:]
+
+    def _precio_vivo(self, sim):
+        """Ultimo precio (guardado 0,8 s). De paso anota el maximo y minimo vistos en cada minuto."""
+        with self.lock:
+            t, px = self._vivo_cache.get(sim, (0, 0.0))
+        pedido = _hora_ms()
+        if pedido - t < 800:                      # se cuenta desde que se pidio: el telefono pregunta cada segundo
+            return px
+        px = float(Bitunix.publico('/api/v1/futures/market/tickers', {'symbols': sim})[0]['lastPrice'])
+        if not px > 0:
+            raise RuntimeError('precio no valido')
+        ahora = _hora_ms()
+        minuto = ahora - ahora % 60000
+        with self.lock:
+            if sim not in self._vivo_cache and len(self._vivo_cache) >= 40:
+                self._vivo_cache.clear()
+                self._extremos.clear()
+            self._vivo_cache[sim] = (pedido, px)
+            vistos = {k: v for k, v in self._extremos.get(sim, {}).items() if k >= minuto - 120000}
+            hi, lo = vistos.get(minuto, (px, px))
+            vistos[minuto] = (max(hi, px), min(lo, px))
+            self._extremos[sim] = vistos
+        return px
+
+    @staticmethod
+    def _armar_velas(cerradas, paso, piezas, precio, ahora, extremos):
+        """Cerradas + la(s) que Bitunix aun no publica (maximo 3; la ultima siempre es la del momento).
+        paso = ms de la temporalidad; piezas = [(ms, velas mas finas cerradas)] de mayor a menor; extremos = {minuto: (hi, lo)}."""
+        velas = [list(v) for v in cerradas]
+        ult = velas[-1]
+        if ult[0] + paso > ahora + 5000:          # si la ultima ya fuera la que esta en curso, solo se le pone el precio
+            ult[2], ult[3], ult[4] = max(ult[2], precio), min(ult[3], precio), precio
+            return velas
+        base = ult[0] + paso                      # si hay una cerrada, ya estamos al menos en la siguiente (reloj algo atrasado)
+        ahora = max(ahora, base)
+        inicio = max(base, base + ((ahora - base) // paso - 2) * paso)
+        while inicio <= ahora:
+            fin, sigue, usadas = inicio + paso, inicio, []
+            for ms, lista in piezas:              # cada escala sigue donde acabo la anterior: nada se cuenta dos veces
+                for v in lista:
+                    if v[0] >= sigue and v[0] + ms <= fin:
+                        usadas.append(v)
+                        sigue = v[0] + ms
+            actual = ahora < fin
+            if usadas or actual:
+                o = usadas[0][1] if usadas else velas[-1][4]
+                altos, bajos = [v[2] for v in usadas] + [o], [v[3] for v in usadas] + [o]
+                for minuto, (hi, lo) in extremos.items():
+                    if sigue <= minuto < fin:
+                        altos.append(hi)
+                        bajos.append(lo)
+                c = precio if actual else usadas[-1][4]
+                velas.append([inicio, o, max(altos + [c]), min(bajos + [c]), c])
+            inicio = fin
+        return velas
+
+    def velas(self, sim, tf):
+        """Velas para el grafico de 'Confirmar entrada' del telefono: [t_ms, o, h, l, c] de vieja a nueva, la ultima en vivo."""
+        sim, tf = str(sim).strip().upper(), str(tf).lower()
+        if not re.fullmatch(r'[A-Z0-9]{2,30}', sim):
+            return dict(ok=False, motivo='Moneda no valida.')
+        if tf not in TF_MIN:
+            return dict(ok=False, motivo='Temporalidad no valida.')
+        try:
+            cerradas = self._velas_cerradas(sim, tf)
+            piezas = []
+            for escala in VELAS_PIEZAS[tf]:
+                try:
+                    piezas.append((TF_MIN[escala] * 60000, self._velas_cerradas(sim, escala)))
+                except Exception:
+                    pass                          # falta una escala auxiliar: se sigue con las demas
+            precio = self._precio_vivo(sim)       # sin precio en vivo no se enseña un precio viejo como actual
+        except Exception as e:
+            return dict(ok=False, motivo='No pude leer las velas de Bitunix: %s' % e)
+        with self.lock:
+            extremos = dict(self._extremos.get(sim, {}))
+        velas = self._armar_velas(cerradas, TF_MIN[tf] * 60000, piezas, precio, _hora_ms(), extremos)
+        return dict(ok=True, sim=sim, tf=tf, velas=velas[-70:], vivo=precio)
 
     def cambiar_margen(self, pid, margen):
         with self.lock:
@@ -2842,6 +2964,8 @@ def _manejador(motor, autorizado, movil=False, movil_ctl=None):
                 return self._responder(200, motor.estado(int(q.get('desde', 0) or 0)))
             if u.path == '/resultado':
                 return self._responder(200, motor.vista_resultado(q.get('id', '')))
+            if u.path == '/velas':
+                return self._responder(200, motor.velas(q.get('sim', ''), q.get('tf', '')))
             if u.path == '/avisos':
                 try:
                     desde, espera = int(q.get('desde', 0) or 0), float(q.get('espera', 0) or 0)

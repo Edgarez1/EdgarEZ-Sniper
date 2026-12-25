@@ -6,6 +6,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'estado.dart';
+import 'grafico.dart';
 import 'plataforma.dart';
 import 'tema.dart';
 
@@ -198,7 +199,9 @@ class _ConfirmarHojaState extends State<ConfirmarHoja> {
             ]),
           ]),
         ),
-        if (panel.isNotEmpty) ...[const SizedBox(height: 10), PanelIndicador(panel)],
+        // en el telefono va el grafico de velas; si el motor de la PC es viejo (sin niveles) sigue la tabla
+        if (esMovil && p['niveles'] is Map) ...[const SizedBox(height: 10), GraficoEntrada(s, p, key: ValueKey('g${p['id']}'))]
+        else if (panel.isNotEmpty) ...[const SizedBox(height: 10), PanelIndicador(panel)],
         titulo('Entradas'),
         for (final f0 in (p['filas'] as List)) _filaEntrada(f0 as Map, c),
         titulo('Plan'),
